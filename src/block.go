@@ -2,13 +2,14 @@
 package bettoripfs
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
+
+	"github.com/ipfs/go-cid"
+	"github.com/multiformats/go-multihash"
 )
 
-// CID is the lowercase hexadecimal SHA-256 digest used by this initial block format.
-type CID string
+// CID is a standard CIDv1 using raw codec and sha2-256.
+type CID = cid.Cid
 
 // Block contains immutable bytes addressed by their content digest.
 type Block struct {
@@ -19,13 +20,13 @@ type Block struct {
 // NewBlock copies data and computes its content identifier.
 func NewBlock(data []byte) Block {
 	copyOfData := append([]byte(nil), data...)
-	digest := sha256.Sum256(copyOfData)
-	return Block{CID: CID(hex.EncodeToString(digest[:])), Data: copyOfData}
+	digest, _ := multihash.Sum(copyOfData, multihash.SHA2_256, -1)
+	return Block{CID: cid.NewCidV1(cid.Raw, digest), Data: copyOfData}
 }
 
 // Verify rejects blocks whose bytes do not match their declared identifier.
 func (block Block) Verify() error {
-	if block.CID == "" || NewBlock(block.Data).CID != block.CID {
+	if !block.CID.Defined() || NewBlock(block.Data).CID != block.CID {
 		return errors.New("block content does not match CID")
 	}
 	return nil
