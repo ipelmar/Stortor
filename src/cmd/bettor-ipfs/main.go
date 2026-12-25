@@ -8,6 +8,7 @@ import (
 	"github.com/ipelmar/Relaytor/src/relaytor"
 	ipfsnode "github.com/ipelmar/bettor-ipfs/src"
 	"github.com/ipelmar/bettor-ipfs/src/network"
+	"github.com/ipelmar/bettor-ipfs/src/unixfs"
 	"github.com/ipfs/go-cid"
 	"io"
 	"os"
@@ -47,11 +48,16 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		if err != nil {
 			return err
 		}
-		block := ipfsnode.NewBlock(data)
-		if err := store.Put(block); err != nil {
+		root, blocks, err := unixfs.ImportFile(data)
+		if err != nil {
 			return err
 		}
-		fmt.Fprintln(output, block.CID)
+		for _, block := range blocks {
+			if err := store.Put(block); err != nil {
+				return err
+			}
+		}
+		fmt.Fprintln(output, root)
 		return nil
 	case "get":
 		if len(args) != 3 {
@@ -66,11 +72,14 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		if err != nil {
 			return err
 		}
-		block, err := node.Fetch(context.Background(), identifier, args[2])
+		if err := node.FetchRecursive(context.Background(), identifier, args[2]); err != nil {
+			return err
+		}
+		block, err := store.Get(identifier)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(output, "fetched %s from Bettor peer %s (%d bytes)\n", block.CID, args[2], len(block.Data))
+		fmt.Fprintf(output, "fetched %s from Bettor peer %s (%d root bytes)\n", block.CID, args[2], len(block.Data))
 		return nil
 	case "cat":
 		if len(args) != 2 {
@@ -80,11 +89,11 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		if err != nil {
 			return err
 		}
-		block, err := store.Get(identifier)
+		data, err := unixfs.ReadFile(identifier, store.Get)
 		if err != nil {
 			return err
 		}
-		_, err = output.Write(block.Data)
+		_, err = output.Write(data)
 		return err
 	case "pin":
 		if len(args) != 2 {

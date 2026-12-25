@@ -2,9 +2,9 @@
 
 ## What works today
 
-Bettor-IPFS is a separate Go project that stores CIDv1 raw blocks and pin records, announces block providers, fetches a block from a selected provider, and serves block requests. All node-to-node discovery and transfer go through Relaytor APIs over Bettor circuits. Bettor-IPFS does not open direct peer TCP connections or fall back to public IP dialing.
+Bettor-IPFS is a separate Go project that imports files as CIDv1 UnixFS DAGs, stores block and pin records, announces block providers, recursively fetches file DAGs, and serves block requests. All node-to-node discovery and transfer go through Relaytor APIs over Bettor circuits. Bettor-IPFS does not open direct peer TCP connections or fall back to public IP dialing.
 
-The current implementation is a working private block exchange node, not a complete Kubo compatible IPFS implementation. It does not yet implement UnixFS file trees, DAG-PB, Bitswap, IPNS, a gateway, or garbage collection. `add FILE` stores the complete file as one raw block.
+The current implementation is a working private UnixFS file exchange node, not a complete Kubo compatible IPFS implementation. It does not yet implement directories, Bitswap, IPNS, a gateway, or garbage collection. Files up to 256 KiB use one DAG-PB UnixFS file node. Larger files use 256 KiB raw leaves and balanced DAG-PB UnixFS parents.
 
 ## Requirements
 
@@ -40,7 +40,7 @@ bettor-ipfs get "$CID" "$BETTOR_ID"
 bettor-ipfs cat "$CID" > document.bin
 ```
 
-`get` finds the provider record through Relaytor's provider API, opens a Relaytor session to the advertised Relaytor contact, verifies that the authenticated contact matches the record, verifies the returned block against the requested CID, and stores it locally. The public input is the Bettor peer ID; Relaytor contact IDs are used inside the provider/session plumbing.
+`get` finds the provider record through Relaytor's provider API, opens Relaytor sessions to the advertised contact, verifies that the authenticated contact matches the record, verifies each returned block against its CID, fetches the complete UnixFS DAG, and stores it locally. The public input is the Bettor peer ID; Relaytor contact IDs are used inside the provider/session plumbing.
 
 `serve` announces the local blocks, polls Relaytor for incoming session invites, accepts them, and serves one raw-block request per session. It refreshes announcements while running. Relaytor handles circuit/session recovery underneath the stream API.
 
@@ -67,7 +67,7 @@ bettor-ipfs -data /srv/bettor-ipfs -socket /run/user/1000/bettor.sock status
 
 Blocks are stored as `blocks/<CID>` and pin markers as `pins/<CID>`. Directories are created with owner-only permissions. Every block is rehashed on read and checked against its CID. A pin currently records retention intent; garbage collection is not implemented, so unpinning does not delete block data.
 
-CIDs are CIDv1 with the raw codec and SHA2-256 multihash. The bytes are content addressed and compatible with raw-block CID verification. Because `add` stores a whole file as one raw block, large files are limited by the current 64 MiB transfer cap.
+CIDs are CIDv1 with DAG-PB UnixFS file roots, raw data leaves, and SHA2-256 multihashes. A file is split into 256 KiB chunks when it exceeds the inline threshold. The current transfer cap is 64 MiB per block; the DAG can contain multiple blocks.
 
 ## Network and privacy boundary
 
@@ -84,6 +84,15 @@ This prevents an application peer from learning the other application's endpoint
 
 Production Go code is under `src/`. Test sources live separately under `tests/testdata/`; the test script maps them into Go packages with a temporary overlay and runs the race detector and `go vet`.
 
+The multi-node transfer test runs in Bettor's simulated network harness and starts two Bettor circuit APIs plus two Bettor-IPFS processes. From a sibling Bettor checkout:
+
+```sh
+BETTOR_TEST_BETTOR_IPFS_DIR="$PWD/../bettor-ipfs" \
+  ./scripts/test.sh -run '^TestBettorIPFSBlockTransferUsesRelaytorOverSimulatedBettorNetwork$' -count=1 -v
+```
+
+That test builds a file larger than one UnixFS chunk, publishes it from Alice, fetches the full DAG from Bob through Relaytor, and compares the reconstructed bytes.
+
 ## Planned IPFS compatibility work
 
-The next major compatibility steps are standard UnixFS and DAG-PB import/export, chunked files and directories, a Bitswap compatible block exchange, and an HTTP gateway. The current custom Relaytor exchange is deliberately not presented as Bitswap or as a complete IPFS network implementation.
+The next major compatibility steps are UnixFS directory import/export, a Bitswap compatible block exchange, IPNS, and an HTTP gateway. The current custom Relaytor exchange is deliberately not presented as Bitswap or as a complete IPFS network implementation.

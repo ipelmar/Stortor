@@ -12,12 +12,14 @@ import (
 
 	"github.com/ipelmar/Relaytor/src/relaytor"
 	ipfsnode "github.com/ipelmar/bettor-ipfs/src"
+	"github.com/ipelmar/bettor-ipfs/src/unixfs"
 	"github.com/ipfs/go-cid"
 )
 
 const maxBlockSize = 64 << 20
 const maxFrameSize = 4096
 const providerRefreshInterval = 5 * time.Minute
+const incomingPollInterval = 1 * time.Second
 
 type Node struct {
 	client    RelaytorClient
@@ -99,12 +101,16 @@ func (node *Node) Fetch(ctx context.Context, identifier cid.Cid, peerID string) 
 	if selected == nil {
 		return ipfsnode.Block{}, fmt.Errorf("Bettor peer %s does not advertise this CID", peerID)
 	}
-	session, err := node.client.Call(ctx, selected.RelaytorContactID, relaytor.SessionOptions{})
+	return node.fetchFromProvider(ctx, identifier, peerID, *selected)
+}
+
+func (node *Node) fetchFromProvider(ctx context.Context, identifier cid.Cid, peerID string, provider relaytor.Provider) (ipfsnode.Block, error) {
+	session, err := node.client.Call(ctx, provider.RelaytorContactID, relaytor.SessionOptions{})
 	if err != nil {
 		return ipfsnode.Block{}, err
 	}
 	defer session.Close()
-	if session.PeerID != selected.RelaytorContactID {
+	if session.PeerID != provider.RelaytorContactID {
 		return ipfsnode.Block{}, errors.New("Relaytor authenticated a different provider")
 	}
 	request := struct {
@@ -145,14 +151,56 @@ func (node *Node) Fetch(ctx context.Context, identifier cid.Cid, peerID string) 
 	}
 	return block, nil
 }
+
+// FetchRecursive fetches a UnixFS file's full block DAG from one provider over
+// Relaytor sessions. Every received block is verified before local storage.
+func (node *Node) FetchRecursive(ctx context.Context, identifier cid.Cid, peerID string) error {
+	providers, err := node.client.FindProviders(ctx, identifier.String())
+	if err != nil {
+		return err
+	}
+	var selected *relaytor.Provider
+	for index := range providers {
+		if providers[index].BettorPeerID == peerID {
+			selected = &providers[index]
+			break
+		}
+	}
+	if selected == nil {
+		return fmt.Errorf("Bettor peer %s does not advertise this CID", peerID)
+	}
+	visited := make(map[string]bool)
+	var fetch func(cid.Cid) error
+	fetch = func(current cid.Cid) error {
+		if visited[current.String()] {
+			return nil
+		}
+		visited[current.String()] = true
+		block, err := node.fetchFromProvider(ctx, current, peerID, *selected)
+		if err != nil {
+			return err
+		}
+		children, err := unixfs.ChildCIDs(block)
+		if err != nil {
+			return err
+		}
+		for _, child := range children {
+			if err := fetch(child); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return fetch(identifier)
+}
 func (node *Node) Serve(ctx context.Context) error {
-	pollTicker := time.NewTicker(20 * time.Second)
+	pollTicker := time.NewTicker(incomingPollInterval)
 	refreshTicker := time.NewTicker(providerRefreshInterval)
 	defer pollTicker.Stop()
 	defer refreshTicker.Stop()
 	acceptedInvites := make(map[string]time.Time)
 	for {
-		poll, pollCancel := context.WithTimeout(ctx, 20*time.Second)
+		poll, pollCancel := context.WithTimeout(ctx, 5*time.Second)
 		call, found, err := node.client.Incoming(poll)
 		pollCancel()
 		if err == nil && found {
@@ -164,7 +212,7 @@ func (node *Node) Serve(ctx context.Context) error {
 				session, acceptErr := node.client.Accept(ctx, call.Invite, relaytor.SessionOptions{})
 				if acceptErr == nil {
 					acceptedInvites[inviteKey] = time.Now()
-					go node.serveSession(ctx, session)
+					go node.serveSession(session)
 				} else {
 					node.report(acceptErr)
 				}
@@ -194,7 +242,7 @@ func (node *Node) report(err error) {
 		node.OnError(err)
 	}
 }
-func (node *Node) serveSession(ctx context.Context, session *relaytor.Session) {
+func (node *Node) serveSession(session *relaytor.Session) {
 	defer session.Close()
 	_ = node.serveBlockStream(session)
 }

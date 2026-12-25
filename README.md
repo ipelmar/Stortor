@@ -2,7 +2,7 @@
 
 Bettor-IPFS is a content-addressed block node built on Bettor and Relaytor. Provider discovery travels through Bettor circuits, and block transfer uses Relaytor sessions addressed through Bettor identities. It does not directly dial another Bettor-IPFS node by IP address.
 
-The node provides standard CIDv1 raw blocks, persistent storage, pin metadata, provider discovery, remote block fetches, and a Relaytor based block service. It does not yet implement UnixFS or the full IPFS protocol.
+The node provides CIDv1 UnixFS file import and reconstruction, persistent block storage, pin metadata, provider discovery, recursive remote block fetches, and a Relaytor based block service. It does not yet implement the full IPFS protocol or Bitswap compatibility.
 
 ## Quick start
 
@@ -27,13 +27,13 @@ The default repo is `~/.local/share/bettor-ipfs`. Set `BETTOR_IPFS_PATH` or pass
 ## Commands
 
 ```text
-bettor-ipfs add FILE       store a file as one CIDv1 raw block
+bettor-ipfs add FILE       store a file as a CIDv1 UnixFS DAG
 bettor-ipfs cat CID        write a local block to stdout
 bettor-ipfs pin CID        keep a local block pinned
 bettor-ipfs unpin CID      remove its pin record
 bettor-ipfs pins           list local pins
 bettor-ipfs status         show local storage and network readiness
-bettor-ipfs get CID ID     fetch a raw block through a Relaytor session
+bettor-ipfs get CID ID     fetch a file DAG through Relaytor sessions
 bettor-ipfs serve          announce local blocks and serve requests
 ```
 

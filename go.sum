@@ -2,6 +2,8 @@ github.com/ipelmar/Relaytor v0.0.0-20261225223304-78b47d60c050 h1:FFYYMOEsPA5TDp
 github.com/ipelmar/Relaytor v0.0.0-20261225223304-78b47d60c050/go.mod h1:C84ArOCsgAA9ZWYClUWBnvrXo/b+F46IqBtFNBZXss8=
 github.com/ipelmar/Relaytor v0.0.0-20261225223950-ac73fa5bce06 h1:NxnJZPbhOxz2lqLNYy/56zK9KDcGw3voxYwknMB8t9I=
 github.com/ipelmar/Relaytor v0.0.0-20261225223950-ac73fa5bce06/go.mod h1:C84ArOCsgAA9ZWYClUWBnvrXo/b+F46IqBtFNBZXss8=
+github.com/ipelmar/Relaytor v0.0.0-20261225225004-76554bd9aad9 h1:JY3uZe9ko86CvGKCD/KKta2meZCyNJe7oh202SYU970=
+github.com/ipelmar/Relaytor v0.0.0-20261225225004-76554bd9aad9/go.mod h1:C84ArOCsgAA9ZWYClUWBnvrXo/b+F46IqBtFNBZXss8=
 github.com/ipfs/go-cid v0.6.2 h1:VuGwJd+KJTaMJ4S4d5EEf9SXc17YUblS5axCbocn9YE=
 github.com/ipfs/go-cid v0.6.2/go.mod h1:Xhwg8NzHeK9xPCEZkCw4idzPiuNMpX3fARuI5Iwj1Lo=
 github.com/klauspost/cpuid/v2 v2.4.0 h1:S6Hrbc7+ywsr0r+RLapfGBHfyefhCTwEh3A0tV913Dw=
@@ -24,5 +26,7 @@ golang.org/x/crypto v0.59.0 h1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR03i8vFDxEc7c=
 golang.org/x/crypto v0.59.0/go.mod h1:veDyUwATGs3c+vN3VfTbzViMGXeTBk3WyhBOkn+F/4U=
 golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
 golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
+google.golang.org/protobuf v1.36.11 h1:fV6ZwhNocDyBLK0dj+fg8ektcVegBBuEolpbTQyBNVE=
+google.golang.org/protobuf v1.36.11/go.mod h1:HTf+CrKn2C3g5S8VImy6tdcUvCska2kB7j23XfzDpco=
 lukechampine.com/blake3 v1.4.1 h1:I3Smz7gso8w4/TunLKec6K2fn+kyKtDxr/xcQEN84Wg=
 lukechampine.com/blake3 v1.4.1/go.mod h1:QFosUxmjB8mnrWFSNwKmvxHpfY72bmD2tQ0kBMM3kwo=
