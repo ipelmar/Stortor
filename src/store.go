@@ -2,6 +2,7 @@ package bettoripfs
 
 import (
 	"errors"
+	"github.com/ipfs/go-cid"
 	"os"
 	"path/filepath"
 	"sync"
@@ -117,4 +118,23 @@ func (store *FileStore) Unpin(identifier CID) error {
 		return nil
 	}
 	return err
+}
+
+func (store *FileStore) ListBlocks() ([]CID, error) {
+	entries, err := os.ReadDir(filepath.Join(store.root, "blocks"))
+	if err != nil {
+		return nil, err
+	}
+	result := make([]CID, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		identifier, err := cid.Decode(entry.Name())
+		if err != nil {
+			continue
+		}
+		result = append(result, identifier)
+	}
+	return result, nil
 }

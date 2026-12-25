@@ -1,3 +1,7 @@
+github.com/ipelmar/Relaytor v0.0.0-20261225223304-78b47d60c050 h1:FFYYMOEsPA5TDpQdELhmK6V7rIQqq5QA5AnS2GmOtj0=
+github.com/ipelmar/Relaytor v0.0.0-20261225223304-78b47d60c050/go.mod h1:C84ArOCsgAA9ZWYClUWBnvrXo/b+F46IqBtFNBZXss8=
+github.com/ipelmar/Relaytor v0.0.0-20261225223950-ac73fa5bce06 h1:NxnJZPbhOxz2lqLNYy/56zK9KDcGw3voxYwknMB8t9I=
+github.com/ipelmar/Relaytor v0.0.0-20261225223950-ac73fa5bce06/go.mod h1:C84ArOCsgAA9ZWYClUWBnvrXo/b+F46IqBtFNBZXss8=
 github.com/ipfs/go-cid v0.6.2 h1:VuGwJd+KJTaMJ4S4d5EEf9SXc17YUblS5axCbocn9YE=
 github.com/ipfs/go-cid v0.6.2/go.mod h1:Xhwg8NzHeK9xPCEZkCw4idzPiuNMpX3fARuI5Iwj1Lo=
 github.com/klauspost/cpuid/v2 v2.4.0 h1:S6Hrbc7+ywsr0r+RLapfGBHfyefhCTwEh3A0tV913Dw=

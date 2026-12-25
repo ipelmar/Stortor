@@ -1,8 +1,8 @@
 # Bettor-IPFS
 
-Bettor-IPFS is a content addressed storage node being built on Bettor's circuit network. Its goal is IPFS-style block exchange and pinning where peer discovery, content queries, and transfers travel through Bettor circuits and Relaytor sessions.
+Bettor-IPFS is a content-addressed block node built on Bettor and Relaytor. Provider discovery travels through Bettor circuits, and block transfer uses Relaytor sessions addressed through Bettor identities. It does not directly dial another Bettor-IPFS node by IP address.
 
-This repository currently provides standard CIDv1 raw blocks, persistent local block storage, pin and unpin metadata, and a command line tool. **Provider discovery, remote block exchange, UnixFS, and a network daemon are still under development.**
+The node provides standard CIDv1 raw blocks, persistent storage, pin metadata, provider discovery, remote block fetches, and a Relaytor based block service. It does not yet implement UnixFS or the full IPFS protocol.
 
 ## Quick start
 
@@ -20,6 +20,8 @@ bettor-ipfs cat "$CID"
 bettor-ipfs pins
 ```
 
+For node-to-node use, run `bettor-ipfs serve` with a local Bettor node ready. Share the CID and your Bettor peer ID; another node can fetch with `bettor-ipfs get CID BETTOR_PEER_ID`. Provider discovery and block exchange run through Relaytor and Bettor circuits.
+
 The default repo is `~/.local/share/bettor-ipfs`. Set `BETTOR_IPFS_PATH` or pass `-data DIR` before a command to choose another location.
 
 ## Commands
@@ -31,6 +33,8 @@ bettor-ipfs pin CID        keep a local block pinned
 bettor-ipfs unpin CID      remove its pin record
 bettor-ipfs pins           list local pins
 bettor-ipfs status         show local storage and network readiness
+bettor-ipfs get CID ID     fetch a raw block through a Relaytor session
+bettor-ipfs serve          announce local blocks and serve requests
 ```
 
 See [docs/README.md](docs/README.md) for architecture, setup, command details, storage layout, and the network plan.
@@ -42,4 +46,4 @@ See [docs/README.md](docs/README.md) for architecture, setup, command details, s
 ./scripts/build.sh
 ```
 
-Source is under `src/`. Test files are under `tests/`. Bettor-IPFS is separate from Bettor and Relaytor and will use their APIs for private network transport.
+Source is under `src/`. Test files are under `tests/`. Bettor-IPFS is separate from Bettor and Relaytor and uses their APIs for private network transport.

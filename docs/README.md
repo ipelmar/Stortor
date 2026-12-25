@@ -1,77 +1,89 @@
-# Bettor-IPFS detailed guide
+# Bettor-IPFS node guide
 
-## Purpose and status
+## What works today
 
-Bettor-IPFS is a separate Go node intended to provide IPFS-style content addressing, block exchange, and pinning over Bettor. Bettor provides proof-of-work relay admission, discovery, and onion circuits. Relaytor provides recoverable authenticated streams. Bettor-IPFS owns CIDs, block storage, provider records, pin policy, and IPFS-facing commands.
+Bettor-IPFS is a separate Go project that stores CIDv1 raw blocks and pin records, announces block providers, fetches a block from a selected provider, and serves block requests. All node-to-node discovery and transfer go through Relaytor APIs over Bettor circuits. Bettor-IPFS does not open direct peer TCP connections or fall back to public IP dialing.
 
-The current release implements local CIDv1 raw blocks, persistent block storage, and pin markers. It does not yet retrieve remote blocks, advertise providers, implement UnixFS, or run a daemon. The `status` command reports that peer transport is not connected.
+The current implementation is a working private block exchange node, not a complete Kubo compatible IPFS implementation. It does not yet implement UnixFS file trees, DAG-PB, Bitswap, IPNS, a gateway, or garbage collection. `add FILE` stores the complete file as one raw block.
 
-## Project layout
+## Requirements
 
-| Path | Responsibility |
-| --- | --- |
-| `src/block.go` | CIDv1 raw block creation and verification |
-| `src/store.go` | Memory and persistent block stores, pin records |
-| `src/cmd/bettor-ipfs/` | Command line entry point |
-| `tests/testdata/` | Test sources, separate from production code |
-| `scripts/` | Build, test, and install scripts |
+- Go 1.26 or newer for building from source.
+- A local Bettor node with Relaytor enabled and circuit API ready for `serve` and `get`.
+- The local Bettor API Unix socket. This is local IPC only and is never published as a peer address.
 
-The module path is `github.com/ipelmar/bettor-ipfs`.
-
-## Install and configure
-
-Install Go 1.26 or newer, then run:
+## Install
 
 ```sh
+git clone https://github.com/ipelmar/bettor-ipfs.git
+cd bettor-ipfs
 ./scripts/install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-The repo defaults to `~/.local/share/bettor-ipfs`. Set `BETTOR_IPFS_PATH` or pass `-data /absolute/path` before the command. For example:
+The node data directory defaults to `~/.local/share/bettor-ipfs`. Override it with `BETTOR_IPFS_PATH` or `-data DIR`. The Bettor socket defaults to `$BETTOR_DATA/control/circuits.sock` when `BETTOR_DATA` is set, otherwise `~/.local/share/bettor/control/circuits.sock`. Override it with `-socket PATH`.
+
+## Run two nodes
+
+On Alice's machine, with her Bettor node running and Relaytor ready:
 
 ```sh
-bettor-ipfs -data "$HOME/ipfs-data" add ./archive.tar
-```
-
-Blocks are saved as `blocks/<cid>` and pin markers as `pins/<cid>`. The directories use mode `0700`; pin markers use `0600`. Reads verify the bytes against their CID.
-
-## Commands that work now
-
-`add FILE` reads a complete file as one raw block, stores it, and prints a CIDv1 with the raw codec and SHA2-256 multihash. Chunking and UnixFS trees are not implemented.
-
-`cat CID` writes locally stored bytes to stdout. It does not query the network. `pin CID` creates a durable marker after checking the block exists. `unpin CID` removes the marker but retains bytes. `pins` lists markers. Garbage collection is not implemented. `status` reports the repo and that networking is unavailable.
-
-Examples:
-
-```sh
-CID=$(bettor-ipfs add ./photo.bin)
+CID=$(bettor-ipfs add ./document.bin)
 bettor-ipfs pin "$CID"
-bettor-ipfs cat "$CID" > restored.bin
-bettor-ipfs unpin "$CID"
+bettor-ipfs serve
 ```
 
-## Intended network design
+Copy Alice's Bettor peer ID from Bettor's UI, then share the CID and peer ID with Bob through a separate channel. On Bob's machine:
 
-1. Bettor-IPFS runs a provider service over Relaytor's public peer stream API.
-2. It announces signed CID provider records through Bettor's DHT circuit primitive. Queries and transfers use Bettor circuits, without direct endpoint IP connections.
-3. A requester resolves a CID to provider identities and opens a Relaytor session through Bettor.
-4. A Bitswap compatible exchange requests blocks and verifies their CIDs. The node stores received blocks and applies its pin policy.
-5. UnixFS import and export build standard chunked file and directory DAGs.
+```sh
+bettor-ipfs get "$CID" "$BETTOR_ID"
+bettor-ipfs cat "$CID" > document.bin
+```
 
-Relaytor currently connects known contact IDs. It does not yet expose the general peer listener and dial API needed for public provider discovery. The next network milestone is that API, followed by signed and expiring provider records, then remote block exchange. Direct TCP and public-IP fallback must stay disabled for the intended privacy model.
+`get` finds the provider record through Relaytor's provider API, opens a Relaytor session to the advertised Relaytor contact, verifies that the authenticated contact matches the record, verifies the returned block against the requested CID, and stores it locally. The public input is the Bettor peer ID; Relaytor contact IDs are used inside the provider/session plumbing.
 
-Provider records need expiry, signatures, bounded size, and replay protection. CIDs and lookup patterns can still be visible to DHT relays unless their record and lookup design hides them. Circuits hide endpoint addresses from content peers at the application layer but do not prevent timing correlation or information visible to relays.
+`serve` announces the local blocks, polls Relaytor for incoming session invites, accepts them, and serves one raw-block request per session. It refreshes announcements while running. Relaytor handles circuit/session recovery underneath the stream API.
 
-## Build and test
+## Commands
+
+```text
+bettor-ipfs add FILE             store the file as a CIDv1 raw block
+bettor-ipfs cat CID              write a local block to stdout
+bettor-ipfs get CID BETTOR_ID    fetch via Relaytor and save locally
+bettor-ipfs pin CID              create a persistent pin marker
+bettor-ipfs unpin CID            remove a pin marker, keep block bytes
+bettor-ipfs pins                 list pin markers
+bettor-ipfs serve                announce blocks and serve Relaytor sessions
+bettor-ipfs status               show local store and Bettor readiness
+```
+
+Global options go before the command:
+
+```sh
+bettor-ipfs -data /srv/bettor-ipfs -socket /run/user/1000/bettor.sock status
+```
+
+## Storage
+
+Blocks are stored as `blocks/<CID>` and pin markers as `pins/<CID>`. Directories are created with owner-only permissions. Every block is rehashed on read and checked against its CID. A pin currently records retention intent; garbage collection is not implemented, so unpinning does not delete block data.
+
+CIDs are CIDv1 with the raw codec and SHA2-256 multihash. The bytes are content addressed and compatible with raw-block CID verification. Because `add` stores a whole file as one raw block, large files are limited by the current 64 MiB transfer cap.
+
+## Network and privacy boundary
+
+The application uses Relaytor for provider lookup, provider announcement, session setup, and block streams. Relaytor carries those operations through Bettor circuits. There is no direct IP-based provider transport in this repository. The node's local Unix socket only connects to its own Bettor process.
+
+This prevents an application peer from learning the other application's endpoint IP from its Bettor peer ID or from a direct connection. It does not hide CID lookups, traffic timing, or all metadata from DHT participants and circuit relays. The provider directory contains a Bettor peer ID and corresponding Relaytor contact ID so a requester can establish the session.
+
+## Development and tests
 
 ```sh
 ./scripts/test.sh
 ./scripts/build.sh
-./bin/bettor-ipfs status
 ```
 
-Test files live under `tests/testdata/`. `scripts/test.sh` maps them into Go packages with a temporary overlay, keeping production directories free of test files.
+Production Go code is under `src/`. Test sources live separately under `tests/testdata/`; the test script maps them into Go packages with a temporary overlay and runs the race detector and `go vet`.
 
-## Limits
+## Planned IPFS compatibility work
 
-This is not yet a complete IPFS node. Remote provider lookup, remote block exchange, UnixFS, IPNS, gateway, garbage collection, and daemon lifecycle remain future work. Current storage is local and raw-block based.
+The next major compatibility steps are standard UnixFS and DAG-PB import/export, chunked files and directories, a Bitswap compatible block exchange, and an HTTP gateway. The current custom Relaytor exchange is deliberately not presented as Bitswap or as a complete IPFS network implementation.

@@ -1,0 +1,250 @@
+package network
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/ipelmar/Relaytor/src/relaytor"
+	ipfsnode "github.com/ipelmar/bettor-ipfs/src"
+	"github.com/ipfs/go-cid"
+)
+
+const maxBlockSize = 64 << 20
+const maxFrameSize = 4096
+const providerRefreshInterval = 5 * time.Minute
+
+type Node struct {
+	client    RelaytorClient
+	store     *ipfsnode.FileStore
+	peerID    string
+	contactID relaytor.ContactID
+	OnError   func(error)
+}
+
+// RelaytorClient is the sole node-to-node transport used by Bettor-IPFS.
+// The production implementation is Relaytor's client over Bettor's local API.
+type RelaytorClient interface {
+	Status(context.Context) (relaytor.Status, error)
+	FindProviders(context.Context, string) ([]relaytor.Provider, error)
+	AdvertiseProviders(context.Context, string, []relaytor.Provider) error
+	Call(context.Context, relaytor.ContactID, relaytor.SessionOptions) (*relaytor.Session, error)
+	Incoming(context.Context) (relaytor.IncomingCall, bool, error)
+	Accept(context.Context, relaytor.Invite, relaytor.SessionOptions) (*relaytor.Session, error)
+}
+
+func New(client RelaytorClient, store *ipfsnode.FileStore) (*Node, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	status, err := client.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !status.Ready {
+		return nil, errors.New("Bettor circuits are not ready")
+	}
+	contact, err := relaytor.ParseContactID(string(status.ContactID))
+	if err != nil {
+		return nil, err
+	}
+	return &Node{client: client, store: store, peerID: status.BettorID, contactID: contact}, nil
+}
+func (node *Node) PeerID() string { return node.peerID }
+func (node *Node) Announce(ctx context.Context, identifier cid.Cid) error {
+	providers, err := node.client.FindProviders(ctx, identifier.String())
+	if err != nil {
+		if !errors.Is(err, relaytor.ErrNoProvidersFound) {
+			return fmt.Errorf("find providers for %s: %w", identifier, err)
+		}
+		providers = nil
+	}
+	for _, provider := range providers {
+		if provider.BettorPeerID == node.peerID {
+			return nil
+		}
+	}
+	providers = append(providers, relaytor.Provider{BettorPeerID: node.peerID, RelaytorContactID: node.contactID})
+	return node.client.AdvertiseProviders(ctx, identifier.String(), providers)
+}
+func (node *Node) AnnounceAll(ctx context.Context) error {
+	identifiers, err := node.store.ListBlocks()
+	if err != nil {
+		return err
+	}
+	var first error
+	for _, identifier := range identifiers {
+		if err := node.Announce(ctx, identifier); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+func (node *Node) Fetch(ctx context.Context, identifier cid.Cid, peerID string) (ipfsnode.Block, error) {
+	providers, err := node.client.FindProviders(ctx, identifier.String())
+	if err != nil {
+		return ipfsnode.Block{}, err
+	}
+	var selected *relaytor.Provider
+	for index := range providers {
+		if providers[index].BettorPeerID == peerID {
+			selected = &providers[index]
+			break
+		}
+	}
+	if selected == nil {
+		return ipfsnode.Block{}, fmt.Errorf("Bettor peer %s does not advertise this CID", peerID)
+	}
+	session, err := node.client.Call(ctx, selected.RelaytorContactID, relaytor.SessionOptions{})
+	if err != nil {
+		return ipfsnode.Block{}, err
+	}
+	defer session.Close()
+	if session.PeerID != selected.RelaytorContactID {
+		return ipfsnode.Block{}, errors.New("Relaytor authenticated a different provider")
+	}
+	request := struct {
+		Action    string `json:"action"`
+		CID       string `json:"cid"`
+		Requester string `json:"requester"`
+	}{"get", identifier.String(), node.peerID}
+	if err := json.NewEncoder(session).Encode(request); err != nil {
+		return ipfsnode.Block{}, err
+	}
+	reader := bufio.NewReader(session)
+	var response struct {
+		OK       bool   `json:"ok"`
+		CID      string `json:"cid"`
+		Size     uint64 `json:"size"`
+		Provider string `json:"provider"`
+		Error    string `json:"error,omitempty"`
+	}
+	if err := decodeJSONLine(reader, &response); err != nil {
+		return ipfsnode.Block{}, err
+	}
+	if !response.OK {
+		return ipfsnode.Block{}, errors.New(response.Error)
+	}
+	if response.CID != identifier.String() || response.Provider != peerID || response.Size > maxBlockSize {
+		return ipfsnode.Block{}, errors.New("provider response identity or block length mismatch")
+	}
+	data := make([]byte, response.Size)
+	if _, err := io.ReadFull(reader, data); err != nil {
+		return ipfsnode.Block{}, err
+	}
+	block := ipfsnode.Block{CID: identifier, Data: data}
+	if err := block.Verify(); err != nil {
+		return ipfsnode.Block{}, err
+	}
+	if err := node.store.Put(block); err != nil {
+		return ipfsnode.Block{}, err
+	}
+	return block, nil
+}
+func (node *Node) Serve(ctx context.Context) error {
+	pollTicker := time.NewTicker(20 * time.Second)
+	refreshTicker := time.NewTicker(providerRefreshInterval)
+	defer pollTicker.Stop()
+	defer refreshTicker.Stop()
+	acceptedInvites := make(map[string]time.Time)
+	for {
+		poll, pollCancel := context.WithTimeout(ctx, 20*time.Second)
+		call, found, err := node.client.Incoming(poll)
+		pollCancel()
+		if err == nil && found {
+			inviteKey := string(call.Invite)
+			if _, alreadyAccepted := acceptedInvites[inviteKey]; alreadyAccepted {
+				found = false
+			}
+			if found {
+				session, acceptErr := node.client.Accept(ctx, call.Invite, relaytor.SessionOptions{})
+				if acceptErr == nil {
+					acceptedInvites[inviteKey] = time.Now()
+					go node.serveSession(ctx, session)
+				} else {
+					node.report(acceptErr)
+				}
+			}
+		}
+		if err != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-pollTicker.C:
+		case <-refreshTicker.C:
+			for invite, acceptedAt := range acceptedInvites {
+				if time.Since(acceptedAt) > 15*time.Minute {
+					delete(acceptedInvites, invite)
+				}
+			}
+			if err := node.AnnounceAll(ctx); err != nil {
+				node.report(fmt.Errorf("refresh provider records: %w", err))
+			}
+		}
+	}
+}
+func (node *Node) report(err error) {
+	if err != nil && node.OnError != nil {
+		node.OnError(err)
+	}
+}
+func (node *Node) serveSession(ctx context.Context, session *relaytor.Session) {
+	defer session.Close()
+	_ = node.serveBlockStream(session)
+}
+
+// serveBlockStream implements the one-request raw-block exchange protocol over
+// an established Relaytor stream. It deliberately accepts a stream interface,
+// so protocol behavior can be tested without bypassing Relaytor in production.
+func (node *Node) serveBlockStream(stream io.ReadWriteCloser) error {
+	reader := bufio.NewReader(stream)
+	var request struct {
+		Action string `json:"action"`
+		CID    string `json:"cid"`
+	}
+	if err := decodeJSONLine(reader, &request); err != nil {
+		return err
+	}
+	identifier, err := cid.Decode(request.CID)
+	if err != nil || request.Action != "get" {
+		_ = json.NewEncoder(stream).Encode(map[string]any{"ok": false, "error": "invalid block request"})
+		return errors.New("invalid block request")
+	}
+	block, err := node.store.Get(identifier)
+	if err != nil {
+		_ = json.NewEncoder(stream).Encode(map[string]any{"ok": false, "error": "block not found"})
+		return err
+	}
+	if len(block.Data) > maxBlockSize {
+		_ = json.NewEncoder(stream).Encode(map[string]any{"ok": false, "error": "block exceeds transfer limit"})
+		return errors.New("block exceeds transfer limit")
+	}
+	header := struct {
+		OK       bool   `json:"ok"`
+		CID      string `json:"cid"`
+		Size     uint64 `json:"size"`
+		Provider string `json:"provider"`
+	}{true, block.CID.String(), uint64(len(block.Data)), node.peerID}
+	if err := json.NewEncoder(stream).Encode(header); err != nil {
+		return err
+	}
+	_, err = stream.Write(block.Data)
+	return err
+}
+
+func decodeJSONLine(reader *bufio.Reader, target any) error {
+	line, err := reader.ReadBytes('\n')
+	if err != nil {
+		return err
+	}
+	if len(line) > maxFrameSize {
+		return errors.New("network request header too large")
+	}
+	return json.Unmarshal(bytes.TrimSpace(line), target)
+}

@@ -3,6 +3,7 @@ module github.com/ipelmar/bettor-ipfs
 go 1.26.0
 
 require (
+	github.com/ipelmar/Relaytor v0.0.0-20261225223950-ac73fa5bce06
 	github.com/ipfs/go-cid v0.6.2
 	github.com/multiformats/go-multihash v0.3.0
 )
