@@ -25,6 +25,17 @@ type Status struct {
 	Error        string `json:"error"`
 }
 
+type TransferProgress struct {
+	CID               string   `json:"cid"`
+	State             string   `json:"state"`
+	ProviderBettorIDs []string `json:"provider_bettor_ids"`
+	BlocksComplete    int      `json:"blocks_complete"`
+	BlocksTotal       int      `json:"blocks_total"`
+	BytesComplete     int64    `json:"bytes_complete"`
+	BytesTotal        int64    `json:"bytes_total"`
+	Error             string   `json:"error,omitempty"`
+}
+
 func New(socketPath string) *Client {
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
@@ -82,8 +93,42 @@ func (client *Client) ReadFile(ctx context.Context, identifier string) (io.ReadC
 }
 
 func (client *Client) Fetch(ctx context.Context, identifier, bettorPeerID string) error {
-	_, err := client.sendJSON(ctx, http.MethodPost, "/v1/fetch", map[string]string{"cid": identifier, "bettor_peer_id": bettorPeerID})
+	_, err := client.FetchTransfer(ctx, identifier, bettorPeerID)
 	return err
+}
+
+func (client *Client) FetchTransfer(ctx context.Context, identifier, bettorPeerID string) (TransferProgress, error) {
+	encoded, err := json.Marshal(map[string]string{"cid": identifier, "bettor_peer_id": bettorPeerID})
+	if err != nil {
+		return TransferProgress{}, err
+	}
+	response, err := client.request(ctx, http.MethodPost, "/v1/fetch", bytes.NewReader(encoded))
+	if err != nil {
+		return TransferProgress{}, err
+	}
+	defer response.Body.Close()
+	var progress TransferProgress
+	err = json.NewDecoder(response.Body).Decode(&progress)
+	return progress, err
+}
+
+func (client *Client) TransferStatus(ctx context.Context, identifier string) (TransferProgress, error) {
+	response, err := client.request(ctx, http.MethodGet, "/v1/transfers/"+url.PathEscape(identifier), nil)
+	if err != nil {
+		return TransferProgress{}, err
+	}
+	defer response.Body.Close()
+	var progress TransferProgress
+	err = json.NewDecoder(response.Body).Decode(&progress)
+	return progress, err
+}
+
+func (client *Client) PauseTransfer(ctx context.Context, identifier string) error {
+	response, err := client.request(ctx, http.MethodDelete, "/v1/transfers/"+url.PathEscape(identifier), nil)
+	if err != nil {
+		return err
+	}
+	return response.Body.Close()
 }
 
 func (client *Client) Pin(ctx context.Context, identifier string) error {

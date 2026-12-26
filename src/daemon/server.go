@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ipelmar/Relaytor/src/relaytor"
@@ -32,6 +33,8 @@ type Server struct {
 	BettorSocketPath    string
 	GatewayAddress      string
 	stop                context.CancelFunc
+	transferManager     *network.TransferManager
+	transferMutex       sync.Mutex
 }
 
 func (server *Server) node() (*network.Node, error) {
@@ -44,6 +47,8 @@ func (server *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/files", server.addFile)
 	mux.HandleFunc("GET /v1/files/{cid}", server.readFile)
 	mux.HandleFunc("POST /v1/fetch", server.fetch)
+	mux.HandleFunc("GET /v1/transfers/{cid}", server.transferStatus)
+	mux.HandleFunc("DELETE /v1/transfers/{cid}", server.pauseTransfer)
 	mux.HandleFunc("POST /v1/announce", server.announce)
 	mux.HandleFunc("GET /v1/pins", server.listPins)
 	mux.HandleFunc("PUT /v1/pins/{cid}", server.pin)
@@ -220,11 +225,50 @@ func (server *Server) fetch(response http.ResponseWriter, request *http.Request)
 		http.Error(response, err.Error(), 503)
 		return
 	}
-	if err := activeNode.FetchRecursive(request.Context(), identifier, input.BettorPeerID); err != nil {
-		http.Error(response, err.Error(), 502)
+	manager := server.transfers(activeNode)
+	progress, err := manager.Start(context.Background(), identifier, input.BettorPeerID)
+	if err != nil && progress.State != network.TransferRunning && progress.State != network.TransferQueued {
+		http.Error(response, err.Error(), 409)
 		return
 	}
-	writeJSON(response, 200, map[string]string{"cid": identifier.String()})
+	writeJSON(response, http.StatusAccepted, progress)
+}
+
+func (server *Server) transfers(activeNode *network.Node) *network.TransferManager {
+	server.transferMutex.Lock()
+	defer server.transferMutex.Unlock()
+	if server.transferManager == nil {
+		server.transferManager = network.NewTransferManager(activeNode, server.Repository)
+	}
+	return server.transferManager
+}
+
+func (server *Server) transferStatus(response http.ResponseWriter, request *http.Request) {
+	identifier := request.PathValue("cid")
+	server.transferMutex.Lock()
+	manager := server.transferManager
+	server.transferMutex.Unlock()
+	if manager == nil {
+		http.NotFound(response, request)
+		return
+	}
+	progress, ok := manager.Get(identifier)
+	if !ok {
+		http.NotFound(response, request)
+		return
+	}
+	writeJSON(response, 200, progress)
+}
+
+func (server *Server) pauseTransfer(response http.ResponseWriter, request *http.Request) {
+	server.transferMutex.Lock()
+	manager := server.transferManager
+	server.transferMutex.Unlock()
+	if manager == nil || !manager.Pause(request.PathValue("cid")) {
+		http.Error(response, "transfer is not active", 409)
+		return
+	}
+	writeJSON(response, 200, map[string]string{"status": "paused", "cid": request.PathValue("cid")})
 }
 
 func (server *Server) listPins(response http.ResponseWriter, request *http.Request) {

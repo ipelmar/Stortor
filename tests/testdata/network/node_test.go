@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/ipelmar/Relaytor/src/relaytor"
 	stortor "github.com/ipelmar/stortor/src"
@@ -75,6 +76,34 @@ func TestAnnounceDoesNotOverwriteOnLookupFailure(t *testing.T) {
 	if client.advertised != nil {
 		t.Fatalf("published after failed lookup: %+v", client.advertised)
 	}
+}
+
+func TestTransferManagerReportsProviderLookupFailure(t *testing.T) {
+	client := &fakeRelaytorClient{lookupErr: relaytor.ErrNoProvidersFound}
+	store, err := stortor.OpenFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := New(client, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := NewTransferManager(node, store)
+	identifier := stortor.NewBlock([]byte("missing provider")).CID
+	if _, err := manager.Start(context.Background(), identifier, ""); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if progress, ok := manager.Get(identifier.String()); ok && progress.State == TransferFailed {
+			if progress.Error == "" {
+				t.Fatal("failed transfer has no error")
+			}
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("transfer did not report its provider lookup failure")
 }
 
 func TestRelaytorBlockStreamServesVerifiedCIDAndBytes(t *testing.T) {

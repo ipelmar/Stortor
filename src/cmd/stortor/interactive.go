@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/ipelmar/stortor/src/daemon"
 )
@@ -81,7 +82,41 @@ func runInteractiveCLI(repositoryDirectory, bettorSocketPath string, input io.Re
 			peerID := readPrompt(reader, output, "Provider Bettor ID")
 			body, _ := json.Marshal(map[string]string{"cid": identifier, "bettor_peer_id": peerID})
 			response, err := daemon.Request(client, http.MethodPost, "/v1/fetch", bytes.NewReader(body))
-			showResponse(output, response, err)
+			if err != nil {
+				fmt.Fprintln(output, err)
+				break
+			}
+			var progress struct {
+				CID            string `json:"cid"`
+				State          string `json:"state"`
+				BlocksComplete int    `json:"blocks_complete"`
+				BlocksTotal    int    `json:"blocks_total"`
+				BytesComplete  int64  `json:"bytes_complete"`
+				BytesTotal     int64  `json:"bytes_total"`
+				Error          string `json:"error"`
+			}
+			err = json.NewDecoder(response.Body).Decode(&progress)
+			response.Body.Close()
+			if err != nil {
+				fmt.Fprintln(output, err)
+				break
+			}
+			for progress.State == "queued" || progress.State == "running" {
+				fmt.Fprintf(output, "\r%s · %d/%d blocks · %d/%d bytes", progress.State, progress.BlocksComplete, progress.BlocksTotal, progress.BytesComplete, progress.BytesTotal)
+				time.Sleep(time.Second)
+				statusResponse, statusErr := daemon.Request(client, http.MethodGet, "/v1/transfers/"+progress.CID, nil)
+				if statusErr != nil {
+					fmt.Fprintln(output, statusErr)
+					break
+				}
+				err = json.NewDecoder(statusResponse.Body).Decode(&progress)
+				statusResponse.Body.Close()
+				if err != nil {
+					fmt.Fprintln(output, err)
+					break
+				}
+			}
+			fmt.Fprintf(output, "\rTransfer %s: %s (%d/%d blocks, %d bytes) %s\n", progress.CID, progress.State, progress.BlocksComplete, progress.BlocksTotal, progress.BytesComplete, progress.Error)
 		case "4":
 			response, err := daemon.Request(client, http.MethodGet, "/v1/pins", nil)
 			showResponse(output, response, err)

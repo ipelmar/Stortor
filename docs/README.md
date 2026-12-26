@@ -103,7 +103,9 @@ The API is HTTP/1.1 over the Unix socket and is intended for local apps. Every s
 | GET | `/v1/status` | API version and Bettor readiness/peer ID |
 | POST | `/v1/files` | Upload raw file bytes; returns `{"cid":"..."}` |
 | GET | `/v1/files/{cid}` | Download a locally stored file |
-| POST | `/v1/fetch` | Retrieve a DAG using `{"cid":"...","bettor_peer_id":"..."}` |
+| POST | `/v1/fetch` | Start a resumable background DAG transfer using `{"cid":"...","bettor_peer_id":"..."}` |
+| GET | `/v1/transfers/{cid}` | Poll block and byte progress for a transfer |
+| DELETE | `/v1/transfers/{cid}` | Pause a transfer; a later POST resumes from verified local blocks |
 | POST | `/v1/announce` | Publish a stored root using `{"cid":"..."}` |
 | GET | `/v1/pins` | List pinned root CIDs |
 | PUT | `/v1/pins/{cid}` | Pin a complete local DAG |
@@ -136,4 +138,6 @@ err = api.Fetch(ctx, identifier, providerBettorID)
 reader, err := api.ReadFile(ctx, identifier)
 ```
 
-The client also provides `Pin`, `Unpin`, `PublishName`, `ResolveName`, and `Stop`. Calls accept a context. The daemon API remains available as HTTP over Unix for apps written in other languages.
+Fetch jobs try all announced providers in sequence. Each verified block is committed as it arrives; after interruption, submitting the same CID starts again and skips those blocks. Transfer status is available at `/v1/transfers/{cid}` and DELETE pauses active work.
+
+The client also provides `FetchTransfer`, `TransferStatus`, `PauseTransfer`, and `Pin`, `Unpin`, `PublishName`, `ResolveName`, and `Stop`. Calls accept a context. The daemon API remains available as HTTP over Unix for apps written in other languages.
