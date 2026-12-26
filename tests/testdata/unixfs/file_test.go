@@ -78,6 +78,47 @@ func TestImportAndReadChunkedUnixFSFile(t *testing.T) {
 	}
 }
 
+func TestDAGSizeCountsRepeatedChunkLinks(t *testing.T) {
+	chunk := make([]byte, DefaultChunkSize)
+	for index := range chunk {
+		chunk[index] = byte(index % 239)
+	}
+	input := append(bytes.Clone(chunk), chunk...)
+	root, blocks, err := ImportFile(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := make(map[string]stortor.Block, len(blocks))
+	for _, block := range blocks {
+		stored[block.CID.String()] = block
+	}
+	actualSize, err := DAGSize(root, func(identifier cid.Cid) (stortor.Block, error) {
+		block, found := stored[identifier.String()]
+		if !found {
+			return stortor.Block{}, errBlockMissing
+		}
+		return block, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootBlock := stored[root.String()]
+	rootNode, err := DecodeFileNode(rootBlock.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expectedSize uint64 = uint64(len(rootBlock.Data))
+	for _, link := range rootNode.Links {
+		if link.BlockSize == 0 {
+			t.Fatal("imported link has no cumulative block size")
+		}
+		expectedSize += link.BlockSize
+	}
+	if actualSize != expectedSize {
+		t.Fatalf("DAG size=%d, want %d", actualSize, expectedSize)
+	}
+}
+
 func TestImportEmptyUnixFSFile(t *testing.T) {
 	root, blocks, err := ImportFile(nil)
 	if err != nil {

@@ -37,7 +37,6 @@ type subtree struct {
 	fileSize uint64
 	dagSize  uint64
 	encoded  []byte
-	blocks   []stortor.Block
 }
 
 // ImportFile creates a balanced UnixFS file DAG with raw leaves and CIDv1
@@ -103,7 +102,6 @@ func ImportReader(source io.Reader, persist func(stortor.Block) error) (cid.Cid,
 			if err := persist(block); err != nil {
 				return cid.Undef, err
 			}
-			parent.blocks = nil
 			parents = append(parents, parent)
 		}
 		children = parents
@@ -136,7 +134,7 @@ func buildParent(children []subtree) (subtree, error) {
 	encoded := encodePBNode(data, links)
 	block := stortor.NewBlockWithCodec(cid.DagProtobuf, encoded)
 	dagSize += uint64(len(encoded))
-	return subtree{cid: block.CID, fileSize: fileSize, dagSize: dagSize, encoded: encoded, blocks: []stortor.Block{block}}, nil
+	return subtree{cid: block.CID, fileSize: fileSize, dagSize: dagSize, encoded: encoded}, nil
 }
 
 func encodeUnixFSFile(inline []byte, blockSizes []uint64) []byte {
@@ -349,6 +347,43 @@ func WriteFile(root cid.Cid, get func(cid.Cid) (stortor.Block, error), destinati
 	return writeFile(root, get, destination, make(map[string]bool))
 }
 
+// DAGSize returns the encoded byte size of a UnixFS DAG, including descendants.
+func DAGSize(root cid.Cid, get func(cid.Cid) (stortor.Block, error)) (uint64, error) {
+	knownSizes := make(map[string]uint64)
+	active := make(map[string]bool)
+	var measure func(cid.Cid) (uint64, error)
+	measure = func(identifier cid.Cid) (uint64, error) {
+		key := identifier.String()
+		if size, known := knownSizes[key]; known {
+			return size, nil
+		}
+		if active[key] {
+			return 0, errors.New("cycle in UnixFS block DAG")
+		}
+		active[key] = true
+		defer delete(active, key)
+		block, err := get(identifier)
+		if err != nil {
+			return 0, err
+		}
+		total := uint64(len(block.Data))
+		children, err := ChildCIDs(block)
+		if err != nil {
+			return 0, err
+		}
+		for _, child := range children {
+			childSize, err := measure(child)
+			if err != nil {
+				return 0, err
+			}
+			total += childSize
+		}
+		knownSizes[key] = total
+		return total, nil
+	}
+	return measure(root)
+}
+
 func FileSize(identifier cid.Cid, get func(cid.Cid) (stortor.Block, error)) (uint64, error) {
 	block, err := get(identifier)
 	if err != nil {
@@ -429,53 +464,6 @@ func (writer *countingWriter) Write(data []byte) (int, error) {
 	count, err := writer.destination.Write(data)
 	writer.count += uint64(count)
 	return count, err
-}
-
-func readFile(identifier cid.Cid, get func(cid.Cid) (stortor.Block, error), visiting map[string]bool) ([]byte, error) {
-	key := identifier.String()
-	if visiting[key] {
-		return nil, errors.New("cycle in UnixFS file DAG")
-	}
-	visiting[key] = true
-	defer delete(visiting, key)
-	block, err := get(identifier)
-	if err != nil {
-		return nil, err
-	}
-	if identifier.Type() == cid.Raw {
-		return block.Data, nil
-	}
-	if identifier.Type() != cid.DagProtobuf {
-		return nil, fmt.Errorf("unsupported file block codec 0x%x", identifier.Type())
-	}
-	node, err := DecodeFileNode(block.Data)
-	if err != nil {
-		return nil, err
-	}
-	if node.IsDirectory {
-		return nil, errors.New("cannot read a directory as a file")
-	}
-	if node.HasInline {
-		if uint64(len(node.InlineData)) != node.FileSize || len(node.Links) != 0 {
-			return nil, errors.New("invalid inline UnixFS file node")
-		}
-		return node.InlineData, nil
-	}
-	result := make([]byte, 0)
-	for index, link := range node.Links {
-		content, err := readFile(link.CID, get, visiting)
-		if err != nil {
-			return nil, err
-		}
-		if uint64(len(content)) != node.BlockSizes[index] {
-			return nil, errors.New("UnixFS child size does not match parent")
-		}
-		result = append(result, content...)
-	}
-	if uint64(len(result)) != node.FileSize {
-		return nil, errors.New("UnixFS total file size does not match content")
-	}
-	return result, nil
 }
 
 // ChildCIDs returns file block dependencies that are not already present in

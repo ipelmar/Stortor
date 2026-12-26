@@ -40,11 +40,11 @@ func importFilesystemEntry(sourcePath string, repository BlockRepository) (cid.C
 		if closeError != nil {
 			return cid.Undef, 0, closeError
 		}
-		block, err := repository.Get(identifier)
+		dagSize, err := DAGSize(identifier, repository.Get)
 		if err != nil {
 			return cid.Undef, 0, err
 		}
-		return identifier, uint64(len(block.Data)), nil
+		return identifier, dagSize, nil
 	}
 	if !information.IsDir() {
 		return cid.Undef, 0, errors.New("only regular files and directories can be imported")
@@ -86,6 +86,12 @@ func ExportFilesystemPath(identifier cid.Cid, destinationPath string, repository
 			if err := os.Mkdir(destinationPath, 0700); err != nil {
 				return err
 			}
+			completed := false
+			defer func() {
+				if !completed {
+					_ = os.RemoveAll(destinationPath)
+				}
+			}()
 			for _, link := range node.Links {
 				if link.Name == "" || link.Name == "." || link.Name == ".." || strings.ContainsAny(link.Name, "/\\\x00") {
 					return errors.New("unsafe directory entry name")
@@ -94,6 +100,7 @@ func ExportFilesystemPath(identifier cid.Cid, destinationPath string, repository
 					return err
 				}
 			}
+			completed = true
 			return nil
 		}
 	}
@@ -104,7 +111,11 @@ func ExportFilesystemPath(identifier cid.Cid, destinationPath string, repository
 	writeError := WriteFile(identifier, repository.Get, destination)
 	closeError := destination.Close()
 	if writeError != nil {
+		_ = os.Remove(destinationPath)
 		return writeError
+	}
+	if closeError != nil {
+		_ = os.Remove(destinationPath)
 	}
 	return closeError
 }

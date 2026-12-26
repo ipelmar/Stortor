@@ -23,6 +23,28 @@ func TestDirectoryImportExportPreservesNestedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	directoryBlock, err := repository.Get(identifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directoryNode, err := DecodeFileNode(directoryBlock.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	childInfo, err := os.Stat(filepath.Join(source, "nested", "hello.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(directoryNode.Links) != 1 {
+		t.Fatalf("directory links: %d", len(directoryNode.Links))
+	}
+	linkedSize, err := DAGSize(directoryNode.Links[0].CID, repository.Get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if directoryNode.Links[0].BlockSize != linkedSize || linkedSize < uint64(childInfo.Size()) {
+		t.Fatalf("DAG-PB link size=%d, actual encoded DAG size=%d, file size=%d", directoryNode.Links[0].BlockSize, linkedSize, childInfo.Size())
+	}
 	destination := filepath.Join(t.TempDir(), "exported")
 	if err := ExportFilesystemPath(identifier, destination, repository); err != nil {
 		t.Fatal(err)
