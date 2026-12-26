@@ -138,3 +138,6 @@ func (store *FileStore) ListBlocks() ([]CID, error) {
 	}
 	return result, nil
 }
+
+// Directory returns the repository's local storage directory.
+func (store *FileStore) Directory() string { return store.root }

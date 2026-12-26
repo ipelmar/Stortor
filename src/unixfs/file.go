@@ -333,7 +333,7 @@ func readFile(identifier cid.Cid, get func(cid.Cid) (bettoripfs.Block, error), v
 		}
 		return node.InlineData, nil
 	}
-	result := make([]byte, 0, node.FileSize)
+	result := make([]byte, 0)
 	for index, link := range node.Links {
 		content, err := readFile(link.CID, get, visiting)
 		if err != nil {

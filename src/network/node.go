@@ -12,6 +12,8 @@ import (
 
 	"github.com/ipelmar/Relaytor/src/relaytor"
 	ipfsnode "github.com/ipelmar/bettor-ipfs/src"
+	"github.com/ipelmar/bettor-ipfs/src/exchange"
+	"github.com/ipelmar/bettor-ipfs/src/naming"
 	"github.com/ipelmar/bettor-ipfs/src/unixfs"
 	"github.com/ipfs/go-cid"
 )
@@ -65,15 +67,19 @@ func (node *Node) Announce(ctx context.Context, identifier cid.Cid) error {
 		}
 		providers = nil
 	}
-	for _, provider := range providers {
+	for index, provider := range providers {
 		if provider.BettorPeerID == node.peerID {
-			return nil
+			providers[index].RelaytorContactID = node.contactID
+			return node.client.AdvertiseProviders(ctx, identifier.String(), providers)
 		}
 	}
 	providers = append(providers, relaytor.Provider{BettorPeerID: node.peerID, RelaytorContactID: node.contactID})
 	return node.client.AdvertiseProviders(ctx, identifier.String(), providers)
 }
 func (node *Node) AnnounceAll(ctx context.Context) error {
+	if err := node.AnnouncePublishedNames(ctx); err != nil {
+		return err
+	}
 	identifiers, err := node.store.ListBlocks()
 	if err != nil {
 		return err
@@ -113,37 +119,11 @@ func (node *Node) fetchFromProvider(ctx context.Context, identifier cid.Cid, pee
 	if session.PeerID != provider.RelaytorContactID {
 		return ipfsnode.Block{}, errors.New("Relaytor authenticated a different provider")
 	}
-	request := struct {
-		Action    string `json:"action"`
-		CID       string `json:"cid"`
-		Requester string `json:"requester"`
-	}{"get", identifier.String(), node.peerID}
-	if err := json.NewEncoder(session).Encode(request); err != nil {
+	if err := json.NewEncoder(session).Encode(map[string]string{"action": "bitswap/1.2"}); err != nil {
 		return ipfsnode.Block{}, err
 	}
-	reader := bufio.NewReader(session)
-	var response struct {
-		OK       bool   `json:"ok"`
-		CID      string `json:"cid"`
-		Size     uint64 `json:"size"`
-		Provider string `json:"provider"`
-		Error    string `json:"error,omitempty"`
-	}
-	if err := decodeJSONLine(reader, &response); err != nil {
-		return ipfsnode.Block{}, err
-	}
-	if !response.OK {
-		return ipfsnode.Block{}, errors.New(response.Error)
-	}
-	if response.CID != identifier.String() || response.Provider != peerID || response.Size > maxBlockSize {
-		return ipfsnode.Block{}, errors.New("provider response identity or block length mismatch")
-	}
-	data := make([]byte, response.Size)
-	if _, err := io.ReadFull(reader, data); err != nil {
-		return ipfsnode.Block{}, err
-	}
-	block := ipfsnode.Block{CID: identifier, Data: data}
-	if err := block.Verify(); err != nil {
+	block, err := exchange.RequestBlock(session, identifier)
+	if err != nil {
 		return ipfsnode.Block{}, err
 	}
 	if err := node.store.Put(block); err != nil {
@@ -253,11 +233,22 @@ func (node *Node) serveSession(session *relaytor.Session) {
 func (node *Node) serveBlockStream(stream io.ReadWriteCloser) error {
 	reader := bufio.NewReader(stream)
 	var request struct {
+		Name   string `json:"name"`
 		Action string `json:"action"`
 		CID    string `json:"cid"`
 	}
 	if err := decodeJSONLine(reader, &request); err != nil {
 		return err
+	}
+	if request.Action == "ipns/resolve" {
+		record, err := naming.Read(node.store.Directory(), request.Name)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(stream).Encode(record)
+	}
+	if request.Action == "bitswap/1.2" {
+		return exchange.ServeRequest(reader, stream, node.store)
 	}
 	identifier, err := cid.Decode(request.CID)
 	if err != nil || request.Action != "get" {
@@ -287,12 +278,19 @@ func (node *Node) serveBlockStream(stream io.ReadWriteCloser) error {
 }
 
 func decodeJSONLine(reader *bufio.Reader, target any) error {
-	line, err := reader.ReadBytes('\n')
-	if err != nil {
-		return err
-	}
-	if len(line) > maxFrameSize {
-		return errors.New("network request header too large")
+	var line []byte
+	for {
+		fragment, err := reader.ReadSlice('\n')
+		if len(line)+len(fragment) > maxFrameSize {
+			return errors.New("network request header too large")
+		}
+		line = append(line, fragment...)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return err
+		}
 	}
 	return json.Unmarshal(bytes.TrimSpace(line), target)
 }

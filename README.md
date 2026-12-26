@@ -1,51 +1,38 @@
 # Bettor-IPFS
 
-Bettor-IPFS is a content-addressed block node built on Bettor and Relaytor. Provider discovery travels through Bettor circuits, and block transfer uses Relaytor sessions addressed through Bettor identities. It does not directly dial another Bettor-IPFS node by IP address.
+Content-addressed file and directory sharing over Bettor and Relaytor. Peer discovery, IPNS name resolution, and block transfers travel through the private overlay. Content peers are reached by Bettor IDs, with authenticated Relaytor sessions providing the transport.
 
-The node provides CIDv1 UnixFS file import and reconstruction, persistent block storage, pin metadata, provider discovery, recursive remote block fetches, and a Relaytor based block service. It does not yet implement the full IPFS protocol or Bitswap compatibility.
+## Quick setup
 
-## Quick start
-
-Requires Go 1.26 or newer.
+Requires Go 1.26 and a ready local Bettor node.
 
 ```sh
-git clone https://github.com/ipelmar/bettor-ipfs.git
-cd bettor-ipfs
 ./scripts/install.sh
 export PATH="$HOME/.local/bin:$PATH"
-printf 'hello from Bettor-IPFS\n' > hello.txt
-CID=$(bettor-ipfs add hello.txt)
-bettor-ipfs pin "$CID"
-bettor-ipfs cat "$CID"
-bettor-ipfs pins
+bettor-ipfs add ./my-directory
+bettor-ipfs pin CID
+bettor-ipfs serve
 ```
 
-For node-to-node use, run `bettor-ipfs serve` with a local Bettor node ready. Share the CID and your Bettor peer ID; another node can fetch with `bettor-ipfs get CID BETTOR_PEER_ID`. Provider discovery and block exchange run through Relaytor and Bettor circuits.
-
-The default repo is `~/.local/share/bettor-ipfs`. Set `BETTOR_IPFS_PATH` or pass `-data DIR` before a command to choose another location.
-
-## Commands
-
-```text
-bettor-ipfs add FILE       store a file as a CIDv1 UnixFS DAG
-bettor-ipfs cat CID        write a local block to stdout
-bettor-ipfs pin CID        keep a local block pinned
-bettor-ipfs unpin CID      remove its pin record
-bettor-ipfs pins           list local pins
-bettor-ipfs status         show local storage and network readiness
-bettor-ipfs get CID ID     fetch a file DAG through Relaytor sessions
-bettor-ipfs serve          announce local blocks and serve requests
-```
-
-See [docs/README.md](docs/README.md) for architecture, setup, command details, storage layout, and the network plan.
-
-## Development
+From another node:
 
 ```sh
-./scripts/test.sh
-./scripts/build.sh
+bettor-ipfs get CID PROVIDER_BETTOR_ID
+bettor-ipfs export CID ./downloaded
 ```
 
-Source is under `src/`. Test files are under `tests/`. Bettor-IPFS is separate from Bettor and Relaytor and uses their APIs for private network transport.
+Additional commands:
 
-Directory support: `bettor-ipfs add DIRECTORY` imports nested files and directories; `bettor-ipfs export CID NEW_DESTINATION` restores them locally. Export refuses existing destinations and rejects unsafe entry names. Recursive network fetch follows directory links through Relaytor.
+```sh
+bettor-ipfs name publish CID
+bettor-ipfs name resolve IPNS_NAME PROVIDER_BETTOR_ID
+bettor-ipfs gateway
+bettor-ipfs gc --dry-run
+bettor-ipfs gc
+```
+
+The gateway serves local content at `http://127.0.0.1:8080/ipfs/CID`. Stop repository users before running garbage collection; pin content you want to retain.
+
+Supports UnixFS files/directories, recursive retrieval and pin retention, garbage collection, signed IPNS records, and Bitswap 1.2 protobuf messages over Relaytor. Ordinary Kubo peers cannot connect without a Relaytor transport adapter.
+
+See [the detailed guide](docs/README.md) for configuration, protocol details, limitations, and testing.

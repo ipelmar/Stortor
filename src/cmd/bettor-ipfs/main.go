@@ -7,14 +7,19 @@ import (
 	"fmt"
 	"github.com/ipelmar/Relaytor/src/relaytor"
 	ipfsnode "github.com/ipelmar/bettor-ipfs/src"
+	"github.com/ipelmar/bettor-ipfs/src/gateway"
+	"github.com/ipelmar/bettor-ipfs/src/naming"
 	"github.com/ipelmar/bettor-ipfs/src/network"
+	"github.com/ipelmar/bettor-ipfs/src/retention"
 	"github.com/ipelmar/bettor-ipfs/src/unixfs"
 	"github.com/ipfs/go-cid"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 func main() {
@@ -33,13 +38,46 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 	}
 	args = flags.Args()
 	if len(args) == 0 {
-		return errors.New("commands: add, export, cat, get, pin, unpin, pins, serve, status")
+		return errors.New("commands: name, gateway, gc, add, export, cat, get, pin, unpin, pins, serve, status")
 	}
 	store, err := ipfsnode.OpenFileStore(*root)
 	if err != nil {
 		return err
 	}
+	releaseRepository, err := lockRepository(*root, args[0] == "gc")
+	if err != nil {
+		return err
+	}
+	defer releaseRepository()
 	switch args[0] {
+	case "gc":
+		if len(args) > 2 || (len(args) == 2 && args[1] != "--dry-run") {
+			return errors.New("usage: bettor-ipfs gc [--dry-run]")
+		}
+		removed, err := retention.Collect(*root, store, len(args) == 2)
+		if err != nil {
+			return err
+		}
+		for _, identifier := range removed {
+			fmt.Fprintln(output, identifier)
+		}
+		return nil
+	case "gateway":
+		server := &http.Server{Addr: "127.0.0.1:8080", Handler: gateway.NewHandler(store), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		go func() {
+			<-ctx.Done()
+			shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
+			defer stop()
+			_ = server.Shutdown(shutdown)
+		}()
+		fmt.Fprintln(output, "Gateway: http://127.0.0.1:8080/ipfs/CID")
+		err = server.ListenAndServe()
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
 	case "add":
 		if len(args) != 2 {
 			return errors.New("usage: bettor-ipfs add FILE")
@@ -59,6 +97,45 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 			return err
 		}
 		return unixfs.ExportFilesystemPath(identifier, args[2], store)
+	case "name":
+		if len(args) < 3 {
+			return errors.New("usage: name publish CID | name resolve NAME BETTOR_PEER_ID")
+		}
+		if args[1] == "publish" && len(args) == 3 {
+			identifier, err := cid.Parse(args[2])
+			if err != nil {
+				return err
+			}
+			if _, err := retention.ReachableBlocks(identifier, store); err != nil {
+				return err
+			}
+			if err := store.Pin(identifier); err != nil {
+				return err
+			}
+			name, err := naming.Publish(*root, identifier)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(output, name)
+			node, err := network.New(relaytor.NewClient(*socketPath), store)
+			if err != nil {
+				return fmt.Errorf("name saved locally; start serve to announce it: %w", err)
+			}
+			return node.AnnouncePublishedNames(context.Background())
+		}
+		if args[1] == "resolve" && len(args) == 4 {
+			node, err := network.New(relaytor.NewClient(*socketPath), store)
+			if err != nil {
+				return err
+			}
+			value, err := node.ResolveName(context.Background(), args[2], args[3])
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(output, value)
+			return nil
+		}
+		return errors.New("usage: name publish CID | name resolve NAME BETTOR_PEER_ID")
 	case "get":
 		if len(args) != 3 {
 			return errors.New("usage: bettor-ipfs get CID BETTOR_PEER_ID")
@@ -101,6 +178,9 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		}
 		identifier, err := cid.Parse(args[1])
 		if err != nil {
+			return err
+		}
+		if _, err := retention.ReachableBlocks(identifier, store); err != nil {
 			return err
 		}
 		if err := store.Pin(identifier); err != nil {
