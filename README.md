@@ -47,3 +47,5 @@ See [docs/README.md](docs/README.md) for architecture, setup, command details, s
 ```
 
 Source is under `src/`. Test files are under `tests/`. Bettor-IPFS is separate from Bettor and Relaytor and uses their APIs for private network transport.
+
+Directory support: `bettor-ipfs add DIRECTORY` imports nested files and directories; `bettor-ipfs export CID NEW_DESTINATION` restores them locally. Export refuses existing destinations and rejects unsafe entry names. Recursive network fetch follows directory links through Relaytor.

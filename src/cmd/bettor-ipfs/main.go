@@ -33,7 +33,7 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 	}
 	args = flags.Args()
 	if len(args) == 0 {
-		return errors.New("commands: add, cat, get, pin, unpin, pins, serve, status")
+		return errors.New("commands: add, export, cat, get, pin, unpin, pins, serve, status")
 	}
 	store, err := ipfsnode.OpenFileStore(*root)
 	if err != nil {
@@ -44,21 +44,21 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		if len(args) != 2 {
 			return errors.New("usage: bettor-ipfs add FILE")
 		}
-		data, err := os.ReadFile(args[1])
+		root, err := unixfs.ImportFilesystemPath(args[1], store)
 		if err != nil {
 			return err
-		}
-		root, blocks, err := unixfs.ImportFile(data)
-		if err != nil {
-			return err
-		}
-		for _, block := range blocks {
-			if err := store.Put(block); err != nil {
-				return err
-			}
 		}
 		fmt.Fprintln(output, root)
 		return nil
+	case "export":
+		if len(args) != 3 {
+			return errors.New("usage: bettor-ipfs export CID DESTINATION")
+		}
+		identifier, err := cid.Parse(args[1])
+		if err != nil {
+			return err
+		}
+		return unixfs.ExportFilesystemPath(identifier, args[2], store)
 	case "get":
 		if len(args) != 3 {
 			return errors.New("usage: bettor-ipfs get CID BETTOR_PEER_ID")

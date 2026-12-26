@@ -4,7 +4,7 @@
 
 Bettor-IPFS is a separate Go project that imports files as CIDv1 UnixFS DAGs, stores block and pin records, announces block providers, recursively fetches file DAGs, and serves block requests. All node-to-node discovery and transfer go through Relaytor APIs over Bettor circuits. Bettor-IPFS does not open direct peer TCP connections or fall back to public IP dialing.
 
-The current implementation is a working private UnixFS file exchange node, not a complete Kubo compatible IPFS implementation. It does not yet implement directories, Bitswap, IPNS, a gateway, or garbage collection. Files up to 256 KiB use one DAG-PB UnixFS file node. Larger files use 256 KiB raw leaves and balanced DAG-PB UnixFS parents.
+The current implementation is a working private UnixFS file exchange node, not a complete Kubo compatible IPFS implementation. It does not yet implement Bitswap, IPNS, a gateway, or garbage collection. Files up to 256 KiB use one DAG-PB UnixFS file node. Larger files use 256 KiB raw leaves and balanced DAG-PB UnixFS parents.
 
 ## Requirements
 
@@ -95,4 +95,6 @@ That test builds a file larger than one UnixFS chunk, publishes it from Alice, f
 
 ## Planned IPFS compatibility work
 
-The next major compatibility steps are UnixFS directory import/export, a Bitswap compatible block exchange, IPNS, and an HTTP gateway. The current custom Relaytor exchange is deliberately not presented as Bitswap or as a complete IPFS network implementation.
+The next major compatibility steps are a Bitswap compatible block exchange, IPNS, and an HTTP gateway. The current custom Relaytor exchange is deliberately not presented as Bitswap or as a complete IPFS network implementation.
+
+Directory support: `bettor-ipfs add DIRECTORY` imports nested files and directories; `bettor-ipfs export CID NEW_DESTINATION` restores them locally. Export refuses existing destinations and rejects unsafe entry names. Recursive network fetch follows directory links through Relaytor.

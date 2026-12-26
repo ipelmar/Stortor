@@ -21,11 +21,12 @@ type Link struct {
 }
 
 type FileNode struct {
-	InlineData []byte
-	FileSize   uint64
-	BlockSizes []uint64
-	Links      []Link
-	HasInline  bool
+	IsDirectory bool
+	InlineData  []byte
+	FileSize    uint64
+	BlockSizes  []uint64
+	Links       []Link
+	HasInline   bool
 }
 
 type subtree struct {
@@ -185,7 +186,7 @@ func DecodeFileNode(encoded []byte) (FileNode, error) {
 		return FileNode{}, err
 	}
 	file.Links = links
-	if len(file.BlockSizes) != len(links) {
+	if !file.IsDirectory && len(file.BlockSizes) != len(links) {
 		return FileNode{}, errors.New("UnixFS block size count does not match DAG links")
 	}
 	return file, nil
@@ -289,7 +290,8 @@ func decodeUnixFSData(encoded []byte) (FileNode, error) {
 			remaining = remaining[length:]
 		}
 	}
-	if fileType != 2 {
+	result.IsDirectory = fileType == 1
+	if fileType != 2 && fileType != 1 {
 		return FileNode{}, fmt.Errorf("UnixFS node type %d is not a file", fileType)
 	}
 	return result, nil
@@ -321,6 +323,9 @@ func readFile(identifier cid.Cid, get func(cid.Cid) (bettoripfs.Block, error), v
 	node, err := DecodeFileNode(block.Data)
 	if err != nil {
 		return nil, err
+	}
+	if node.IsDirectory {
+		return nil, errors.New("cannot read a directory as a file")
 	}
 	if node.HasInline {
 		if uint64(len(node.InlineData)) != node.FileSize || len(node.Links) != 0 {
