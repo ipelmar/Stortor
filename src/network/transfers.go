@@ -58,7 +58,7 @@ func (manager *TransferManager) Start(parent context.Context, identifier cid.Cid
 	key := identifier.String()
 	manager.mutex.Lock()
 	if existing := manager.jobs[key]; existing != nil && (existing.progress.State == TransferQueued || existing.progress.State == TransferRunning) {
-		progress := existing.progress
+		progress := cloneProgress(existing.progress)
 		manager.mutex.Unlock()
 		return progress, errors.New("transfer is already active")
 	}
@@ -96,6 +96,7 @@ func (manager *TransferManager) Pause(identifier string) bool {
 
 func (manager *TransferManager) run(ctx context.Context, job *transferJob, root cid.Cid, preferredPeerID string) {
 	defer close(job.done)
+	defer job.cancel()
 	providers, err := manager.node.client.FindProviders(ctx, root.String())
 	if err != nil {
 		manager.finish(job, TransferFailed, err)
@@ -129,6 +130,10 @@ func (manager *TransferManager) run(ctx context.Context, job *transferJob, root 
 		unique = append([]relaytor.Provider{preferred}, append(unique[:selected], unique[selected+1:]...)...)
 	}
 	manager.mutex.Lock()
+	if job.progress.State == TransferPaused || ctx.Err() != nil {
+		manager.mutex.Unlock()
+		return
+	}
 	job.progress.State = TransferRunning
 	job.progress.UpdatedAt = time.Now()
 	for _, provider := range unique {

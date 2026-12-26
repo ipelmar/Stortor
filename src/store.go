@@ -63,8 +63,12 @@ func (store *FileStore) Put(block Block) error {
 	store.mutex.Lock()
 	defer store.mutex.Unlock()
 	path := store.blockPath(block.CID)
-	if _, err := os.Stat(path); err == nil {
-		return nil
+	if data, err := os.ReadFile(path); err == nil {
+		if existing := (Block{CID: block.CID, Data: data}); existing.Verify() == nil {
+			return nil
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	file, err := os.CreateTemp(filepath.Dir(path), ".block-")
 	if err != nil {
