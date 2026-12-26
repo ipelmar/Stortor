@@ -36,3 +36,9 @@ The gateway serves local content at `http://127.0.0.1:8080/ipfs/CID`. Stop repos
 Supports UnixFS files/directories, recursive retrieval and pin retention, garbage collection, signed IPNS records, and Bitswap 1.2 protobuf messages over Relaytor. Ordinary Kubo peers cannot connect without a Relaytor transport adapter.
 
 See [the detailed guide](docs/README.md) for configuration, protocol details, limitations, and testing.
+
+## Interactive use and local API
+
+Run `bettor-ipfs` for the colored interactive console. Choose **Start daemon** once; closing the console leaves it running. The console supports import, fetch, pin management, naming, export, gateway access, and shutdown.
+
+For scripts and other apps, `bettor-ipfs start` creates an owner-only Unix API socket. See the [local API reference](docs/README.md#background-daemon-and-local-api) for endpoints and examples. Use `bettor-ipfs stop` to shut it down.

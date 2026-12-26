@@ -90,3 +90,49 @@ It starts two endpoint circuit APIs with relay nodes, publishes and resolves an 
 ## Practical limits
 
 The current implementation buffers file imports and reconstructed files in memory. Large deployments need streaming import/export and resource quotas. The gateway is local and read-only. IPNS renewal is manual. Directory imports use ordinary DAG-PB directories rather than HAMT sharding. Provider records expose content identifiers and overlay identities to directory participants; circuit transport is not a guarantee against traffic correlation. A full Kubo RPC API is not implemented.
+
+## Background daemon and local API
+
+Run `bettor-ipfs start` once. It launches an owner-only Unix socket at `~/.local/share/bettor-ipfs/control/bettor-ipfs.sock`, starts the local gateway on `127.0.0.1:8080`, and maintains the Relaytor provider listener. It retries when the local Bettor node is temporarily unavailable. `bettor-ipfs stop` shuts it down; `bettor-ipfs` or `bettor-ipfs ui` opens the interactive console. Closing the console leaves the daemon running. The daemon log is in `daemon.log` under its repository directory.
+
+The API is HTTP/1.1 over the Unix socket and is intended for local apps. Every successful JSON response uses `Content-Type: application/json`; errors use normal HTTP status codes. The socket has mode `0600`. Clients do not need a token because filesystem permissions restrict access. Never forward or expose the socket to untrusted users.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/v1/status` | API version and Bettor readiness/peer ID |
+| POST | `/v1/files` | Upload raw file bytes; returns `{"cid":"..."}` |
+| GET | `/v1/files/{cid}` | Download a locally stored file |
+| POST | `/v1/fetch` | Retrieve a DAG using `{"cid":"...","bettor_peer_id":"..."}` |
+| POST | `/v1/announce` | Publish a stored root using `{"cid":"..."}` |
+| GET | `/v1/pins` | List pinned root CIDs |
+| PUT | `/v1/pins/{cid}` | Pin a complete local DAG |
+| DELETE | `/v1/pins/{cid}` | Remove a root pin |
+| POST | `/v1/names` | Publish `{"cid":"..."}` as IPNS |
+| POST | `/v1/names/resolve` | Resolve `{"name":"...","bettor_peer_id":"..."}` |
+| POST | `/v1/stop` | Stop the daemon |
+
+For example:
+
+```sh
+SOCKET="$HOME/.local/share/bettor-ipfs/control/bettor-ipfs.sock"
+curl --unix-socket "$SOCKET" http://localhost/v1/status
+curl --unix-socket "$SOCKET" -X POST --data-binary @photo.jpg http://localhost/v1/files
+curl --unix-socket "$SOCKET" -X POST -H 'Content-Type: application/json' \
+  -d '{"cid":"CID","bettor_peer_id":"BETTOR_ID"}' http://localhost/v1/fetch
+```
+
+`POST /v1/files` accepts files up to 64 MiB. The CLI `add` command also accepts directories and announces their root when the daemon is reachable. The daemon keeps repository access coordinated with the CLI, so garbage collection requires stopping it first.
+
+### Go client for other apps
+
+Import `github.com/ipelmar/bettor-ipfs/src/client` and connect to the local Unix socket:
+
+```go
+api := client.New("/home/user/.local/share/bettor-ipfs/control/bettor-ipfs.sock")
+status, err := api.Status(ctx)
+identifier, err := api.AddFile(ctx, strings.NewReader("hello"))
+err = api.Fetch(ctx, identifier, providerBettorID)
+reader, err := api.ReadFile(ctx, identifier)
+```
+
+The client also provides `Pin`, `Unpin`, `PublishName`, `ResolveName`, and `Stop`. Calls accept a context. The daemon API remains available as HTTP over Unix for apps written in other languages.

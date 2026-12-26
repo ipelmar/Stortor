@@ -1,0 +1,136 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/ipelmar/bettor-ipfs/src/daemon"
+)
+
+func runInteractiveCLI(repositoryDirectory, bettorSocketPath string, input io.Reader, output io.Writer) error {
+	reader := bufio.NewReader(input)
+	apiSocket := daemon.SocketPath(repositoryDirectory)
+	for {
+		client := daemon.Client(apiSocket)
+		status := "○ OFFLINE"
+		bettor := "Bettor status unavailable"
+		if response, err := daemon.Request(client, http.MethodGet, "/v1/status", nil); err == nil {
+			status = "● RUNNING"
+			var information struct {
+				BettorReady  bool   `json:"bettor_ready"`
+				BettorPeerID string `json:"bettor_peer_id"`
+			}
+			_ = json.NewDecoder(response.Body).Decode(&information)
+			response.Body.Close()
+			if information.BettorReady {
+				bettor = "Bettor circuits ready · " + information.BettorPeerID
+			} else {
+				bettor = "Waiting for Bettor circuits"
+			}
+		}
+		fmt.Fprint(output, "\033[2J\033[H\033[1;36m╭────────────────────────────────────────────────────────────╮\n│  BETTOR-IPFS  ·  Private content network                    │\n╰────────────────────────────────────────────────────────────╯\033[0m\n")
+		fmt.Fprintf(output, "\033[1;32m%s\033[0m  %s\n\n", status, bettor)
+		fmt.Fprint(output, "  1  Start daemon          2  Add a file or directory\n  3  Fetch from Bettor ID  4  View pins\n  5  Pin content           6  Unpin content\n  7  Publish a name        8  Resolve a name\n  9  Export a CID          10 Local gateway\n  11 Stop daemon          12 Garbage collection\n  0  Quit interface\n\nSelect › ")
+		choice, err := reader.ReadString('\n')
+		if err != nil {
+			return err
+		}
+		choice = strings.TrimSpace(choice)
+		if choice == "0" || strings.EqualFold(choice, "q") {
+			return nil
+		}
+		if choice == "1" {
+			if status == "○ OFFLINE" {
+				if err := run([]string{"-data", repositoryDirectory, "-socket", bettorSocketPath, "start"}, reader, output, output); err != nil {
+					fmt.Fprintln(output, err)
+				}
+			}
+			continue
+		}
+		if choice == "12" {
+			if status != "○ OFFLINE" {
+				fmt.Fprintln(output, "Stop the daemon before garbage collection.")
+			} else {
+				if err := run([]string{"-data", repositoryDirectory, "gc", "--dry-run"}, reader, output, output); err != nil {
+					fmt.Fprintln(output, err)
+				} else if strings.EqualFold(readPrompt(reader, output, "Delete the listed unpinned blocks? (y/N)"), "y") {
+					if err := run([]string{"-data", repositoryDirectory, "gc"}, reader, output, output); err != nil {
+						fmt.Fprintln(output, err)
+					}
+				}
+			}
+			continue
+		}
+		if status == "○ OFFLINE" && choice != "2" && choice != "9" {
+			fmt.Fprintln(output, "Start the daemon with option 1 first.")
+			continue
+		}
+		switch choice {
+		case "2":
+			path := readPrompt(reader, output, "File path")
+			if err := run([]string{"-data", repositoryDirectory, "-socket", bettorSocketPath, "add", path}, reader, output, output); err != nil {
+				fmt.Fprintln(output, err)
+			}
+		case "3":
+			identifier := readPrompt(reader, output, "CID")
+			peerID := readPrompt(reader, output, "Provider Bettor ID")
+			body, _ := json.Marshal(map[string]string{"cid": identifier, "bettor_peer_id": peerID})
+			response, err := daemon.Request(client, http.MethodPost, "/v1/fetch", bytes.NewReader(body))
+			showResponse(output, response, err)
+		case "4":
+			response, err := daemon.Request(client, http.MethodGet, "/v1/pins", nil)
+			showResponse(output, response, err)
+		case "5":
+			identifier := readPrompt(reader, output, "CID to pin")
+			response, err := daemon.Request(client, http.MethodPut, "/v1/pins/"+identifier, nil)
+			showResponse(output, response, err)
+		case "6":
+			identifier := readPrompt(reader, output, "CID to unpin")
+			response, err := daemon.Request(client, http.MethodDelete, "/v1/pins/"+identifier, nil)
+			showResponse(output, response, err)
+		case "7":
+			identifier := readPrompt(reader, output, "CID to publish")
+			body, _ := json.Marshal(map[string]string{"cid": identifier})
+			response, err := daemon.Request(client, http.MethodPost, "/v1/names", bytes.NewReader(body))
+			showResponse(output, response, err)
+		case "8":
+			name := readPrompt(reader, output, "IPNS name")
+			peerID := readPrompt(reader, output, "Provider Bettor ID")
+			body, _ := json.Marshal(map[string]string{"name": name, "bettor_peer_id": peerID})
+			response, err := daemon.Request(client, http.MethodPost, "/v1/names/resolve", bytes.NewReader(body))
+			showResponse(output, response, err)
+		case "9":
+			identifier := readPrompt(reader, output, "CID to export")
+			destination := readPrompt(reader, output, "New destination path")
+			if err := run([]string{"-data", repositoryDirectory, "-socket", bettorSocketPath, "export", identifier, destination}, reader, output, output); err != nil {
+				fmt.Fprintln(output, err)
+			}
+		case "10":
+			fmt.Fprintln(output, "Local gateway: http://127.0.0.1:8080/ipfs/CID")
+		case "11":
+			response, err := daemon.Request(client, http.MethodPost, "/v1/stop", nil)
+			showResponse(output, response, err)
+		}
+		fmt.Fprint(output, "\nPress Enter to continue...")
+		_, _ = reader.ReadString('\n')
+	}
+}
+
+func readPrompt(reader *bufio.Reader, output io.Writer, label string) string {
+	fmt.Fprintf(output, "%s › ", label)
+	value, _ := reader.ReadString('\n')
+	return strings.TrimSpace(value)
+}
+func showResponse(output io.Writer, response *http.Response, err error) {
+	if err != nil {
+		fmt.Fprintln(output, err)
+		return
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(output, response.Body)
+}

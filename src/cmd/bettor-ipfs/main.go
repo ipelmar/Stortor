@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"github.com/ipelmar/Relaytor/src/relaytor"
 	ipfsnode "github.com/ipelmar/bettor-ipfs/src"
+	"github.com/ipelmar/bettor-ipfs/src/daemon"
 	"github.com/ipelmar/bettor-ipfs/src/gateway"
 	"github.com/ipelmar/bettor-ipfs/src/naming"
 	"github.com/ipelmar/bettor-ipfs/src/network"
@@ -14,8 +17,10 @@ import (
 	"github.com/ipelmar/bettor-ipfs/src/unixfs"
 	"github.com/ipfs/go-cid"
 	"io"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -38,7 +43,10 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 	}
 	args = flags.Args()
 	if len(args) == 0 {
-		return errors.New("commands: name, gateway, gc, add, export, cat, get, pin, unpin, pins, serve, status")
+		return runInteractiveCLI(*root, *socketPath, input, output)
+	}
+	if args[0] == "ui" {
+		return runInteractiveCLI(*root, *socketPath, input, output)
 	}
 	store, err := ipfsnode.OpenFileStore(*root)
 	if err != nil {
@@ -50,6 +58,68 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 	}
 	defer releaseRepository()
 	switch args[0] {
+	case "daemon":
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		server := &daemon.Server{Repository: store, RepositoryDirectory: *root, BettorSocketPath: *socketPath}
+		return server.Serve(ctx, daemon.SocketPath(*root))
+	case "start":
+		socket := daemon.SocketPath(*root)
+		if response, err := daemon.Request(daemon.Client(socket), "GET", "/v1/status", nil); err == nil {
+			response.Body.Close()
+			fmt.Fprintln(output, "Bettor-IPFS is already running")
+			return nil
+		}
+		if socketInformation, statError := os.Lstat(socket); statError == nil {
+			if socketInformation.Mode()&os.ModeSocket == 0 {
+				return errors.New("daemon socket path is occupied by a regular file")
+			}
+			connection, dialError := net.DialTimeout("unix", socket, time.Second)
+			if dialError == nil {
+				connection.Close()
+				return errors.New("daemon socket is active but did not answer the status request")
+			}
+			if err := os.Remove(socket); err != nil {
+				return err
+			}
+		} else if !errors.Is(statError, os.ErrNotExist) {
+			return statError
+		}
+		executable, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		logFile, err := os.OpenFile(filepath.Join(*root, "daemon.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+		if err != nil {
+			return err
+		}
+		defer logFile.Close()
+		command := exec.Command(executable, "-data", *root, "-socket", *socketPath, "daemon")
+		command.Stdin = nil
+		command.Stdout = logFile
+		command.Stderr = logFile
+		command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err := command.Start(); err != nil {
+			return err
+		}
+		_ = command.Process.Release()
+		for attempt := 0; attempt < 40; attempt++ {
+			if response, err := daemon.Request(daemon.Client(socket), "GET", "/v1/status", nil); err == nil {
+				response.Body.Close()
+				fmt.Fprintln(output, "Bettor-IPFS is running in the background")
+				return nil
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		return fmt.Errorf("daemon did not become ready; see %s", filepath.Join(*root, "daemon.log"))
+	case "stop":
+		response, err := daemon.Request(daemon.Client(daemon.SocketPath(*root)), "POST", "/v1/stop", nil)
+		if err != nil {
+			return err
+		}
+		defer response.Body.Close()
+		fmt.Fprintln(output, "Bettor-IPFS is stopping")
+		return nil
 	case "gc":
 		if len(args) > 2 || (len(args) == 2 && args[1] != "--dry-run") {
 			return errors.New("usage: bettor-ipfs gc [--dry-run]")
@@ -82,11 +152,15 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		if len(args) != 2 {
 			return errors.New("usage: bettor-ipfs add FILE")
 		}
-		root, err := unixfs.ImportFilesystemPath(args[1], store)
+		identifier, err := unixfs.ImportFilesystemPath(args[1], store)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(output, root)
+		fmt.Fprintln(output, identifier)
+		announcement, _ := json.Marshal(map[string]string{"cid": identifier.String()})
+		if response, err := daemon.Request(daemon.Client(daemon.SocketPath(*root)), "POST", "/v1/announce", bytes.NewReader(announcement)); err == nil {
+			response.Body.Close()
+		}
 		return nil
 	case "export":
 		if len(args) != 3 {
