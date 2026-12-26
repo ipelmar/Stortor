@@ -95,8 +95,7 @@ func writeFile(identifier cid.Cid, get func(cid.Cid) (stortor.Block, error), des
 		return err
 	}
 	if identifier.Type() == cid.Raw {
-		_, err = destination.Write(block.Data)
-		return err
+		return writeContent(destination, block.Data)
 	}
 	if identifier.Type() != cid.DagProtobuf {
 		return fmt.Errorf("unsupported file block codec 0x%x", identifier.Type())
@@ -112,8 +111,7 @@ func writeFile(identifier cid.Cid, get func(cid.Cid) (stortor.Block, error), des
 		if uint64(len(node.InlineData)) != node.FileSize || len(node.Links) != 0 {
 			return errors.New("invalid inline UnixFS file node")
 		}
-		_, err = destination.Write(node.InlineData)
-		return err
+		return writeContent(destination, node.InlineData)
 	}
 	var total uint64
 	for index, link := range node.Links {
@@ -142,4 +140,12 @@ func (writer *countingWriter) Write(data []byte) (int, error) {
 	count, err := writer.destination.Write(data)
 	writer.count += uint64(count)
 	return count, err
+}
+
+func writeContent(destination io.Writer, content []byte) error {
+	written, err := destination.Write(content)
+	if err == nil && written != len(content) {
+		return io.ErrShortWrite
+	}
+	return err
 }
