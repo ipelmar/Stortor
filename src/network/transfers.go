@@ -39,6 +39,7 @@ type transferJob struct {
 	progress TransferProgress
 	cancel   context.CancelFunc
 	done     chan struct{}
+	counted  map[string]bool
 }
 
 // TransferManager persists block-level completion after each verified CID so a
@@ -130,7 +131,14 @@ func (manager *TransferManager) run(ctx context.Context, job *transferJob, root 
 		unique = append([]relaytor.Provider{preferred}, append(unique[:selected], unique[selected+1:]...)...)
 	}
 	manager.mutex.Lock()
-	if job.progress.State == TransferPaused || ctx.Err() != nil {
+	if job.progress.State == TransferPaused {
+		manager.mutex.Unlock()
+		return
+	}
+	if err := ctx.Err(); err != nil {
+		job.progress.State = TransferPaused
+		job.progress.Error = err.Error()
+		job.progress.UpdatedAt = time.Now()
 		manager.mutex.Unlock()
 		return
 	}
@@ -161,28 +169,31 @@ func (manager *TransferManager) fetchDAG(ctx context.Context, job *transferJob, 
 		return nil
 	}
 	visited[identifier.String()] = true
-	if _, err := manager.store.Get(identifier); err != nil {
-		block, fetchError := manager.node.fetchFromProvider(ctx, identifier, provider)
-		if fetchError != nil {
-			return fetchError
-		}
-		manager.mutex.Lock()
-		job.progress.BlocksComplete++
-		job.progress.BytesComplete += int64(len(block.Data))
-		job.progress.UpdatedAt = time.Now()
-		manager.mutex.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	block, err := manager.store.Get(identifier)
 	if err != nil {
-		return err
+		block, err = manager.node.fetchFromProvider(ctx, identifier, provider)
+		if err != nil {
+			return err
+		}
 	}
 	children, err := unixfs.ChildCIDs(block)
 	if err != nil {
 		return err
 	}
 	manager.mutex.Lock()
-	job.progress.BlocksTotal++
-	job.progress.BytesTotal += int64(len(block.Data))
+	if job.counted == nil {
+		job.counted = make(map[string]bool)
+	}
+	if !job.counted[identifier.String()] {
+		job.counted[identifier.String()] = true
+		job.progress.BlocksTotal++
+		job.progress.BytesTotal += int64(len(block.Data))
+		job.progress.BlocksComplete++
+		job.progress.BytesComplete += int64(len(block.Data))
+	}
 	job.progress.UpdatedAt = time.Now()
 	manager.mutex.Unlock()
 	for _, child := range children {
