@@ -3,4 +3,4 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 mkdir -p bin
-go build -o bin/bettor-ipfs ./src/cmd/bettor-ipfs
+go build -o bin/stortor ./src/cmd/stortor

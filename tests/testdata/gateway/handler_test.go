@@ -1,14 +1,14 @@
 package gateway
 
 import (
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
+	stortor "github.com/ipelmar/stortor/src"
 	"net/http/httptest"
 	"testing"
 )
 
 func TestGatewayRangeAndMethodRestrictions(t *testing.T) {
-	repository := bettoripfs.NewMemoryStore()
-	block := bettoripfs.NewBlock([]byte("abcdefgh"))
+	repository := stortor.NewMemoryStore()
+	block := stortor.NewBlock([]byte("abcdefgh"))
 	if err := repository.Put(block); err != nil {
 		t.Fatal(err)
 	}

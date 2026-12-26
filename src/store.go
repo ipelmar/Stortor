@@ -1,4 +1,4 @@
-package bettoripfs
+package stortor
 
 import (
 	"errors"

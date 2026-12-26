@@ -1,5 +1,5 @@
-// Package bettoripfs implements content-addressed blocks for the Bettor-IPFS node.
-package bettoripfs
+// Package stortor implements content-addressed blocks for the StorTor node.
+package stortor
 
 import (
 	"errors"

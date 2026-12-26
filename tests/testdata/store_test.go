@@ -1,19 +1,19 @@
-package bettoripfs_test
+package stortor_test
 
 import (
 	"bytes"
 	"testing"
 
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
+	stortor "github.com/ipelmar/stortor/src"
 )
 
 func TestFileStorePersistsVerifiedBlocksAndPins(t *testing.T) {
 	root := t.TempDir()
-	store, err := bettoripfs.OpenFileStore(root)
+	store, err := stortor.OpenFileStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	block := bettoripfs.NewBlock([]byte("stored over Bettor"))
+	block := stortor.NewBlock([]byte("stored over Bettor"))
 	if err := store.Put(block); err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func TestFileStorePersistsVerifiedBlocksAndPins(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reopened, err := bettoripfs.OpenFileStore(root)
+	reopened, err := stortor.OpenFileStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,11 +45,11 @@ func TestFileStorePersistsVerifiedBlocksAndPins(t *testing.T) {
 }
 
 func TestFileStoreRejectsTamperedBlock(t *testing.T) {
-	store, err := bettoripfs.OpenFileStore(t.TempDir())
+	store, err := stortor.OpenFileStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	block := bettoripfs.NewBlock([]byte("valid"))
+	block := stortor.NewBlock([]byte("valid"))
 	block.Data[0] ^= 0xff
 	if err := store.Put(block); err == nil {
 		t.Fatal("accepted content that does not match its CID")

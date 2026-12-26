@@ -1,16 +1,16 @@
-package bettoripfs_test
+package stortor_test
 
 import (
 	"bytes"
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
+	stortor "github.com/ipelmar/stortor/src"
 	"github.com/ipfs/go-cid"
 	"testing"
 )
 
 func TestMemoryStoreVerifiesAndCopiesBlocks(t *testing.T) {
-	store := bettoripfs.NewMemoryStore()
+	store := stortor.NewMemoryStore()
 	input := []byte{0, 255, 10}
-	block := bettoripfs.NewBlock(input)
+	block := stortor.NewBlock(input)
 	if block.CID.Version() != 1 || block.CID.Type() != cid.Raw {
 		t.Fatal("block is not CIDv1 raw")
 	}

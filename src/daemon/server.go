@@ -14,12 +14,12 @@ import (
 	"time"
 
 	"github.com/ipelmar/Relaytor/src/relaytor"
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
-	"github.com/ipelmar/bettor-ipfs/src/gateway"
-	"github.com/ipelmar/bettor-ipfs/src/naming"
-	"github.com/ipelmar/bettor-ipfs/src/network"
-	"github.com/ipelmar/bettor-ipfs/src/retention"
-	"github.com/ipelmar/bettor-ipfs/src/unixfs"
+	stortor "github.com/ipelmar/stortor/src"
+	"github.com/ipelmar/stortor/src/gateway"
+	"github.com/ipelmar/stortor/src/naming"
+	"github.com/ipelmar/stortor/src/network"
+	"github.com/ipelmar/stortor/src/retention"
+	"github.com/ipelmar/stortor/src/unixfs"
 	"github.com/ipfs/go-cid"
 )
 
@@ -27,7 +27,7 @@ const MaximumUploadBytes = 64 << 20
 
 // Server exposes a versioned API only on an owner-accessible Unix socket.
 type Server struct {
-	Repository          *bettoripfs.FileStore
+	Repository          *stortor.FileStore
 	RepositoryDirectory string
 	BettorSocketPath    string
 	GatewayAddress      string
@@ -332,7 +332,7 @@ func (server *Server) stopDaemon(response http.ResponseWriter, request *http.Req
 }
 
 func SocketPath(repositoryDirectory string) string {
-	return filepath.Join(repositoryDirectory, "control", "bettor-ipfs.sock")
+	return filepath.Join(repositoryDirectory, "control", "stortor.sock")
 }
 
 func Client(socketPath string) *http.Client {
@@ -342,7 +342,7 @@ func Client(socketPath string) *http.Client {
 }
 
 func Request(client *http.Client, method, path string, body io.Reader) (*http.Response, error) {
-	request, err := http.NewRequest(method, "http://bettor-ipfs.local"+path, body)
+	request, err := http.NewRequest(method, "http://stortor.local"+path, body)
 	if err != nil {
 		return nil, err
 	}

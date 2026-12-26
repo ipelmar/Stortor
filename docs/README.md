@@ -1,8 +1,8 @@
-# Bettor-IPFS guide
+# StorTor guide
 
 ## Architecture
 
-Bettor supplies circuit primitives. Relaytor supplies authenticated sessions and circuit-routed provider operations. Bettor-IPFS supplies content storage, UnixFS, retention policy, a local gateway, IPNS naming, and block exchange. All remote application operations use Relaytor; no public-IP peer transport is configured.
+Bettor supplies circuit primitives. Relaytor supplies authenticated sessions and circuit-routed provider operations. StorTor supplies content storage, UnixFS, retention policy, a local gateway, IPNS naming, and block exchange. All remote application operations use Relaytor; no public-IP peer transport is configured.
 
 Source is under `src/`, tests under `tests/testdata/`, and automation under `scripts/`.
 
@@ -14,12 +14,13 @@ Source is under `src/`, tests under `tests/testdata/`, and automation under `scr
 | `naming` | Persistent signing identity and standard IPNS records |
 | `retention` | Pin reachability and garbage collection |
 | `gateway` | Read-only local HTTP content serving |
-| `cmd/bettor-ipfs` | CLI composition and process locking |
+| `cmd/stortor` | CLI composition and process locking |
 
 ## Setup and storage
 
 Build with Go 1.26: `./scripts/build.sh`. Install with `./scripts/install.sh`.
-The default repository is `~/.local/share/bettor-ipfs`; override with `BETTOR_IPFS_PATH` or `-data DIRECTORY` before the command.
+If upgrading an existing installation, stop the old daemon and move `~/.local/share/bettor-ipfs` to `~/.local/share/stortor` before starting StorTor. This preserves stored blocks, pins, and the IPNS signing key. The new provider namespace requires updated Bettor and Relaytor nodes to discover content; run `stortor serve` or restart the daemon to announce stored content again.
+The default repository is `~/.local/share/stortor`; override with `STORTOR_PATH` or `-data DIRECTORY` before the command.
 The local Bettor API socket defaults to `~/.local/share/bettor/control/circuits.sock`, or `$BETTOR_DATA/control/circuits.sock`; override with `-socket PATH`.
 
 Blocks live in `blocks/`, root pins in `pins/`, and naming keys and records in `names/`. Keep the naming key private and back it up to retain the stable name. Received content is verified against its CID before storage.
@@ -27,15 +28,15 @@ Blocks live in `blocks/`, root pins in `pins/`, and naming keys and records in `
 ## Content commands
 
 ```sh
-bettor-ipfs add FILE_OR_DIRECTORY
-bettor-ipfs get CID PROVIDER_BETTOR_ID
-bettor-ipfs cat FILE_CID
-bettor-ipfs export CID NEW_DESTINATION
-bettor-ipfs pin CID
-bettor-ipfs unpin CID
-bettor-ipfs pins
-bettor-ipfs status
-bettor-ipfs serve
+stortor add FILE_OR_DIRECTORY
+stortor get CID PROVIDER_BETTOR_ID
+stortor cat FILE_CID
+stortor export CID NEW_DESTINATION
+stortor pin CID
+stortor unpin CID
+stortor pins
+stortor status
+stortor serve
 ```
 
 `add` creates CIDv1 DAG-PB UnixFS roots and 256 KiB raw chunks. Directory traversal refuses symlinks and special files. `get` retrieves the full DAG from the selected provider. `export` refuses existing destinations and unsafe link names. `pin` verifies every descendant before recording a recursive root pin. Import and retrieval do not automatically pin content.
@@ -55,8 +56,8 @@ CLI repository users hold shared process locks. Collection requires an exclusive
 ## Naming
 
 ```sh
-bettor-ipfs name publish CID
-bettor-ipfs name resolve IPNS_NAME PROVIDER_BETTOR_ID
+stortor name publish CID
+stortor name resolve IPNS_NAME PROVIDER_BETTOR_ID
 ```
 
 Publication verifies and pins the target DAG, updates the repository's stable name with an increasing sequence number, signs a standard IPNS record valid for 24 hours, and announces its naming service through Relaytor. The record is saved even if the network announcement fails; `serve` can announce it later.
@@ -81,8 +82,8 @@ The test script uses a Go overlay to keep test files outside production source a
 From a sibling Bettor checkout, run the simulated network test:
 
 ```sh
-BETTOR_TEST_BETTOR_IPFS_DIR="$PWD/../bettor-ipfs" \
-  ./scripts/test.sh -run '^TestBettorIPFSBlockTransferUsesRelaytorOverSimulatedBettorNetwork$' -count=1 -v
+BETTOR_TEST_STORTOR_DIR="$PWD/../stortor" \
+  ./scripts/test.sh -run '^TestStorTorBlockTransferUsesRelaytorOverSimulatedBettorNetwork$' -count=1 -v
 ```
 
 It starts two endpoint circuit APIs with relay nodes, publishes and resolves an IPNS record, then transfers and reconstructs a multi-block file through Relaytor.
@@ -93,7 +94,7 @@ The current implementation buffers file imports and reconstructed files in memor
 
 ## Background daemon and local API
 
-Run `bettor-ipfs start` once. It launches an owner-only Unix socket at `~/.local/share/bettor-ipfs/control/bettor-ipfs.sock`, starts the local gateway on `127.0.0.1:8080`, and maintains the Relaytor provider listener. It retries when the local Bettor node is temporarily unavailable. `bettor-ipfs stop` shuts it down; `bettor-ipfs` or `bettor-ipfs ui` opens the interactive console. Closing the console leaves the daemon running. The daemon log is in `daemon.log` under its repository directory.
+Run `stortor start` once. It launches an owner-only Unix socket at `~/.local/share/stortor/control/stortor.sock`, starts the local gateway on `127.0.0.1:8080`, and maintains the Relaytor provider listener. It retries when the local Bettor node is temporarily unavailable. `stortor stop` shuts it down; `stortor` or `stortor ui` opens the interactive console. Closing the console leaves the daemon running. The daemon log is in `daemon.log` under its repository directory.
 
 The API is HTTP/1.1 over the Unix socket and is intended for local apps. Every successful JSON response uses `Content-Type: application/json`; errors use normal HTTP status codes. The socket has mode `0600`. Clients do not need a token because filesystem permissions restrict access. Never forward or expose the socket to untrusted users.
 
@@ -114,7 +115,7 @@ The API is HTTP/1.1 over the Unix socket and is intended for local apps. Every s
 For example:
 
 ```sh
-SOCKET="$HOME/.local/share/bettor-ipfs/control/bettor-ipfs.sock"
+SOCKET="$HOME/.local/share/stortor/control/stortor.sock"
 curl --unix-socket "$SOCKET" http://localhost/v1/status
 curl --unix-socket "$SOCKET" -X POST --data-binary @photo.jpg http://localhost/v1/files
 curl --unix-socket "$SOCKET" -X POST -H 'Content-Type: application/json' \
@@ -125,10 +126,10 @@ curl --unix-socket "$SOCKET" -X POST -H 'Content-Type: application/json' \
 
 ### Go client for other apps
 
-Import `github.com/ipelmar/bettor-ipfs/src/client` and connect to the local Unix socket:
+Import `github.com/ipelmar/stortor/src/client` and connect to the local Unix socket:
 
 ```go
-api := client.New("/home/user/.local/share/bettor-ipfs/control/bettor-ipfs.sock")
+api := client.New("/home/user/.local/share/stortor/control/stortor.sock")
 status, err := api.Status(ctx)
 identifier, err := api.AddFile(ctx, strings.NewReader("hello"))
 err = api.Fetch(ctx, identifier, providerBettorID)

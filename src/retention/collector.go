@@ -3,15 +3,15 @@ package retention
 
 import (
 	"fmt"
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
-	"github.com/ipelmar/bettor-ipfs/src/unixfs"
+	stortor "github.com/ipelmar/stortor/src"
+	"github.com/ipelmar/stortor/src/unixfs"
 	"github.com/ipfs/go-cid"
 	"os"
 	"path/filepath"
 )
 
 // ReachableBlocks verifies the entire DAG before returning its retention set.
-func ReachableBlocks(root cid.Cid, repository *bettoripfs.FileStore) (map[string]bool, error) {
+func ReachableBlocks(root cid.Cid, repository *stortor.FileStore) (map[string]bool, error) {
 	reachable := make(map[string]bool)
 	pending := []cid.Cid{root}
 	for len(pending) > 0 {
@@ -36,7 +36,7 @@ func ReachableBlocks(root cid.Cid, repository *bettoripfs.FileStore) (map[string
 
 // Collect removes unpinned blocks only after all pinned DAGs have been verified.
 // The caller must hold the repository's exclusive process lock.
-func Collect(directory string, repository *bettoripfs.FileStore, dryRun bool) ([]cid.Cid, error) {
+func Collect(directory string, repository *stortor.FileStore, dryRun bool) ([]cid.Cid, error) {
 	entries, err := os.ReadDir(filepath.Join(directory, "pins"))
 	if err != nil {
 		return nil, err

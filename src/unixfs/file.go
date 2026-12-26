@@ -1,12 +1,12 @@
 // Package unixfs implements the standard UnixFS file node layout used by
-// Bettor-IPFS for CIDv1 DAG-PB files and raw data leaves.
+// StorTor for CIDv1 DAG-PB files and raw data leaves.
 package unixfs
 
 import (
 	"errors"
 	"fmt"
 
-	"github.com/ipelmar/bettor-ipfs/src"
+	"github.com/ipelmar/stortor/src"
 	"github.com/ipfs/go-cid"
 	"google.golang.org/protobuf/encoding/protowire"
 )
@@ -34,27 +34,27 @@ type subtree struct {
 	fileSize uint64
 	dagSize  uint64
 	encoded  []byte
-	blocks   []bettoripfs.Block
+	blocks   []stortor.Block
 }
 
 // ImportFile creates a balanced UnixFS file DAG with raw leaves and CIDv1
 // DAG-PB internal nodes. Every generated block is returned for local storage.
-func ImportFile(data []byte) (cid.Cid, []bettoripfs.Block, error) {
+func ImportFile(data []byte) (cid.Cid, []stortor.Block, error) {
 	if len(data) <= DefaultChunkSize {
 		encoded := encodeUnixFSFile(data, nil)
 		rootBytes := encodePBNode(encoded, nil)
-		root := bettoripfs.NewBlockWithCodec(cid.DagProtobuf, rootBytes)
-		return root.CID, []bettoripfs.Block{root}, nil
+		root := stortor.NewBlockWithCodec(cid.DagProtobuf, rootBytes)
+		return root.CID, []stortor.Block{root}, nil
 	}
 
 	children := make([]subtree, 0, (len(data)+DefaultChunkSize-1)/DefaultChunkSize)
-	allBlocks := make([]bettoripfs.Block, 0, len(children)+4)
+	allBlocks := make([]stortor.Block, 0, len(children)+4)
 	for offset := 0; offset < len(data); offset += DefaultChunkSize {
 		end := offset + DefaultChunkSize
 		if end > len(data) {
 			end = len(data)
 		}
-		leaf := bettoripfs.NewBlock(data[offset:end])
+		leaf := stortor.NewBlock(data[offset:end])
 		children = append(children, subtree{cid: leaf.CID, fileSize: uint64(len(leaf.Data)), dagSize: uint64(len(leaf.Data))})
 		allBlocks = append(allBlocks, leaf)
 	}
@@ -97,9 +97,9 @@ func buildParent(children []subtree) (subtree, error) {
 	}
 	data := encodeUnixFSFile(nil, blockSizes)
 	encoded := encodePBNode(data, links)
-	block := bettoripfs.NewBlockWithCodec(cid.DagProtobuf, encoded)
+	block := stortor.NewBlockWithCodec(cid.DagProtobuf, encoded)
 	dagSize += uint64(len(encoded))
-	return subtree{cid: block.CID, fileSize: fileSize, dagSize: dagSize, encoded: encoded, blocks: []bettoripfs.Block{block}}, nil
+	return subtree{cid: block.CID, fileSize: fileSize, dagSize: dagSize, encoded: encoded, blocks: []stortor.Block{block}}, nil
 }
 
 func encodeUnixFSFile(inline []byte, blockSizes []uint64) []byte {
@@ -299,11 +299,11 @@ func decodeUnixFSData(encoded []byte) (FileNode, error) {
 
 // ReadFile reconstructs a UnixFS file from a block getter. Raw CIDs are
 // accepted as single-block files; directories and other codecs are rejected.
-func ReadFile(root cid.Cid, get func(cid.Cid) (bettoripfs.Block, error)) ([]byte, error) {
+func ReadFile(root cid.Cid, get func(cid.Cid) (stortor.Block, error)) ([]byte, error) {
 	return readFile(root, get, make(map[string]bool))
 }
 
-func readFile(identifier cid.Cid, get func(cid.Cid) (bettoripfs.Block, error), visiting map[string]bool) ([]byte, error) {
+func readFile(identifier cid.Cid, get func(cid.Cid) (stortor.Block, error), visiting map[string]bool) ([]byte, error) {
 	key := identifier.String()
 	if visiting[key] {
 		return nil, errors.New("cycle in UnixFS file DAG")
@@ -352,7 +352,7 @@ func readFile(identifier cid.Cid, get func(cid.Cid) (bettoripfs.Block, error), v
 
 // ChildCIDs returns file block dependencies that are not already present in
 // the supplied local getter.
-func ChildCIDs(block bettoripfs.Block) ([]cid.Cid, error) {
+func ChildCIDs(block stortor.Block) ([]cid.Cid, error) {
 	if block.CID.Type() == cid.Raw {
 		return nil, nil
 	}

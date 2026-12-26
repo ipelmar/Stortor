@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/ipelmar/bettor-ipfs/src/daemon"
+	"github.com/ipelmar/stortor/src/daemon"
 )
 
 func runInteractiveCLI(repositoryDirectory, bettorSocketPath string, input io.Reader, output io.Writer) error {
@@ -33,7 +33,7 @@ func runInteractiveCLI(repositoryDirectory, bettorSocketPath string, input io.Re
 				bettor = "Waiting for Bettor circuits"
 			}
 		}
-		fmt.Fprint(output, "\033[2J\033[H\033[1;36m╭────────────────────────────────────────────────────────────╮\n│  BETTOR-IPFS  ·  Private content network                    │\n╰────────────────────────────────────────────────────────────╯\033[0m\n")
+		fmt.Fprint(output, "\033[2J\033[H\033[1;36m╭────────────────────────────────────────────────────────────╮\n│  STORTOR  ·  Private content network                    │\n╰────────────────────────────────────────────────────────────╯\033[0m\n")
 		fmt.Fprintf(output, "\033[1;32m%s\033[0m  %s\n\n", status, bettor)
 		fmt.Fprint(output, "  1  Start daemon          2  Add a file or directory\n  3  Fetch from Bettor ID  4  View pins\n  5  Pin content           6  Unpin content\n  7  Publish a name        8  Resolve a name\n  9  Export a CID          10 Local gateway\n  11 Stop daemon          12 Garbage collection\n  0  Quit interface\n\nSelect › ")
 		choice, err := reader.ReadString('\n')

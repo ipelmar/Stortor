@@ -1,7 +1,7 @@
 package unixfs
 
 import (
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
+	stortor "github.com/ipelmar/stortor/src"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,7 +15,7 @@ func TestDirectoryImportExportPreservesNestedFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(source, "nested", "hello.txt"), []byte("directory contents"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	repository, err := bettoripfs.OpenFileStore(t.TempDir())
+	repository, err := stortor.OpenFileStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,15 +37,15 @@ func TestDirectoryImportExportPreservesNestedFiles(t *testing.T) {
 }
 
 func TestDirectoryExportRejectsTraversal(t *testing.T) {
-	repository, err := bettoripfs.OpenFileStore(t.TempDir())
+	repository, err := stortor.OpenFileStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	leaf := bettoripfs.NewBlock([]byte("contents"))
+	leaf := stortor.NewBlock([]byte("contents"))
 	if err := repository.Put(leaf); err != nil {
 		t.Fatal(err)
 	}
-	directory := bettoripfs.NewBlockWithCodec(0x70, encodePBNode([]byte{8, 1}, []Link{{CID: leaf.CID, Name: "../outside"}}))
+	directory := stortor.NewBlockWithCodec(0x70, encodePBNode([]byte{8, 1}, []Link{{CID: leaf.CID, Name: "../outside"}}))
 	if err := repository.Put(directory); err != nil {
 		t.Fatal(err)
 	}

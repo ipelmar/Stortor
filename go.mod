@@ -1,9 +1,9 @@
-module github.com/ipelmar/bettor-ipfs
+module github.com/ipelmar/stortor
 
 go 1.26.0
 
 require (
-	github.com/ipelmar/Relaytor v0.0.0-20261225225004-76554bd9aad9
+	github.com/ipelmar/Relaytor v0.0.0-20261226141647-3d973d39859e
 	github.com/ipfs/boxo v0.43.0
 	github.com/ipfs/go-block-format v0.2.4
 	github.com/ipfs/go-cid v0.6.2

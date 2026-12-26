@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
+	stortor "github.com/ipelmar/stortor/src"
 )
 
 func TestDaemonLocalAPILifecycle(t *testing.T) {
 	repositoryDirectory := t.TempDir()
-	repository, err := bettoripfs.OpenFileStore(repositoryDirectory)
+	repository, err := stortor.OpenFileStore(repositoryDirectory)
 	if err != nil {
 		t.Fatal(err)
 	}

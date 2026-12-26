@@ -4,8 +4,8 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
-	"github.com/ipelmar/bettor-ipfs/src/unixfs"
+	stortor "github.com/ipelmar/stortor/src"
+	"github.com/ipelmar/stortor/src/unixfs"
 	"github.com/ipfs/go-cid"
 	"net/http"
 	"strings"
@@ -13,7 +13,7 @@ import (
 )
 
 type BlockReader interface {
-	Get(cid.Cid) (bettoripfs.Block, error)
+	Get(cid.Cid) (stortor.Block, error)
 }
 
 func NewHandler(repository BlockReader) http.Handler {

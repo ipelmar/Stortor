@@ -6,14 +6,14 @@ import (
 	"path/filepath"
 	"strings"
 
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
+	stortor "github.com/ipelmar/stortor/src"
 	"github.com/ipfs/go-cid"
 )
 
 // BlockRepository is the storage contract required for directory import.
 type BlockRepository interface {
-	Put(bettoripfs.Block) error
-	Get(cid.Cid) (bettoripfs.Block, error)
+	Put(stortor.Block) error
+	Get(cid.Cid) (stortor.Block, error)
 }
 
 // ImportFilesystemPath imports a regular file or directory without following symlinks.
@@ -63,7 +63,7 @@ func importFilesystemEntry(sourcePath string, repository BlockRepository) (cid.C
 		encodedSize += childSize
 	}
 	// UnixFS Data message with Type=Directory.
-	block := bettoripfs.NewBlockWithCodec(cid.DagProtobuf, encodePBNode([]byte{8, 1}, links))
+	block := stortor.NewBlockWithCodec(cid.DagProtobuf, encodePBNode([]byte{8, 1}, links))
 	if err := repository.Put(block); err != nil {
 		return cid.Undef, 0, err
 	}

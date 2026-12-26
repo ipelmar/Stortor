@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
+	stortor "github.com/ipelmar/stortor/src"
 	"github.com/ipfs/go-cid"
 )
 
@@ -20,7 +20,7 @@ func TestImportAndReadChunkedUnixFSFile(t *testing.T) {
 	if root.Version() != 1 || root.Type() != cid.DagProtobuf {
 		t.Fatalf("root CID is %s, want CIDv1 dag-pb", root)
 	}
-	stored := make(map[string]bettoripfs.Block, len(blocks))
+	stored := make(map[string]stortor.Block, len(blocks))
 	for _, block := range blocks {
 		if err := block.Verify(); err != nil {
 			t.Fatalf("invalid imported block %s: %v", block.CID, err)
@@ -30,10 +30,10 @@ func TestImportAndReadChunkedUnixFSFile(t *testing.T) {
 	if len(blocks) != 4 {
 		t.Fatalf("imported %d blocks, want root plus three raw leaves", len(blocks))
 	}
-	output, err := ReadFile(root, func(identifier cid.Cid) (bettoripfs.Block, error) {
+	output, err := ReadFile(root, func(identifier cid.Cid) (stortor.Block, error) {
 		block, ok := stored[identifier.String()]
 		if !ok {
-			return bettoripfs.Block{}, errBlockMissing
+			return stortor.Block{}, errBlockMissing
 		}
 		return block, nil
 	})
@@ -50,13 +50,13 @@ func TestImportEmptyUnixFSFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	output, err := ReadFile(root, func(identifier cid.Cid) (bettoripfs.Block, error) {
+	output, err := ReadFile(root, func(identifier cid.Cid) (stortor.Block, error) {
 		for _, block := range blocks {
 			if block.CID.Equals(identifier) {
 				return block, nil
 			}
 		}
-		return bettoripfs.Block{}, errBlockMissing
+		return stortor.Block{}, errBlockMissing
 	})
 	if err != nil || len(output) != 0 {
 		t.Fatalf("read empty file: %q, %v", output, err)

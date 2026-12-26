@@ -8,13 +8,13 @@ import (
 	"flag"
 	"fmt"
 	"github.com/ipelmar/Relaytor/src/relaytor"
-	ipfsnode "github.com/ipelmar/bettor-ipfs/src"
-	"github.com/ipelmar/bettor-ipfs/src/daemon"
-	"github.com/ipelmar/bettor-ipfs/src/gateway"
-	"github.com/ipelmar/bettor-ipfs/src/naming"
-	"github.com/ipelmar/bettor-ipfs/src/network"
-	"github.com/ipelmar/bettor-ipfs/src/retention"
-	"github.com/ipelmar/bettor-ipfs/src/unixfs"
+	ipfsnode "github.com/ipelmar/stortor/src"
+	"github.com/ipelmar/stortor/src/daemon"
+	"github.com/ipelmar/stortor/src/gateway"
+	"github.com/ipelmar/stortor/src/naming"
+	"github.com/ipelmar/stortor/src/network"
+	"github.com/ipelmar/stortor/src/retention"
+	"github.com/ipelmar/stortor/src/unixfs"
 	"github.com/ipfs/go-cid"
 	"io"
 	"net"
@@ -29,14 +29,14 @@ import (
 
 func main() {
 	if err := run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
-		fmt.Fprintln(os.Stderr, "bettor-ipfs:", err)
+		fmt.Fprintln(os.Stderr, "stortor:", err)
 		os.Exit(1)
 	}
 }
 func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
-	flags := flag.NewFlagSet("bettor-ipfs", flag.ContinueOnError)
+	flags := flag.NewFlagSet("stortor", flag.ContinueOnError)
 	flags.SetOutput(diagnostics)
-	root := flags.String("data", defaultDataDirectory(), "Bettor-IPFS repository directory")
+	root := flags.String("data", defaultDataDirectory(), "StorTor repository directory")
 	socketPath := flags.String("socket", bettorSocketPath(), "local Bettor circuit API socket")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -67,7 +67,7 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		socket := daemon.SocketPath(*root)
 		if response, err := daemon.Request(daemon.Client(socket), "GET", "/v1/status", nil); err == nil {
 			response.Body.Close()
-			fmt.Fprintln(output, "Bettor-IPFS is already running")
+			fmt.Fprintln(output, "StorTor is already running")
 			return nil
 		}
 		if socketInformation, statError := os.Lstat(socket); statError == nil {
@@ -106,7 +106,7 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		for attempt := 0; attempt < 40; attempt++ {
 			if response, err := daemon.Request(daemon.Client(socket), "GET", "/v1/status", nil); err == nil {
 				response.Body.Close()
-				fmt.Fprintln(output, "Bettor-IPFS is running in the background")
+				fmt.Fprintln(output, "StorTor is running in the background")
 				return nil
 			}
 			time.Sleep(100 * time.Millisecond)
@@ -118,11 +118,11 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 			return err
 		}
 		defer response.Body.Close()
-		fmt.Fprintln(output, "Bettor-IPFS is stopping")
+		fmt.Fprintln(output, "StorTor is stopping")
 		return nil
 	case "gc":
 		if len(args) > 2 || (len(args) == 2 && args[1] != "--dry-run") {
-			return errors.New("usage: bettor-ipfs gc [--dry-run]")
+			return errors.New("usage: stortor gc [--dry-run]")
 		}
 		removed, err := retention.Collect(*root, store, len(args) == 2)
 		if err != nil {
@@ -150,7 +150,7 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		return err
 	case "add":
 		if len(args) != 2 {
-			return errors.New("usage: bettor-ipfs add FILE")
+			return errors.New("usage: stortor add FILE")
 		}
 		identifier, err := unixfs.ImportFilesystemPath(args[1], store)
 		if err != nil {
@@ -164,7 +164,7 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		return nil
 	case "export":
 		if len(args) != 3 {
-			return errors.New("usage: bettor-ipfs export CID DESTINATION")
+			return errors.New("usage: stortor export CID DESTINATION")
 		}
 		identifier, err := cid.Parse(args[1])
 		if err != nil {
@@ -212,7 +212,7 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		return errors.New("usage: name publish CID | name resolve NAME BETTOR_PEER_ID")
 	case "get":
 		if len(args) != 3 {
-			return errors.New("usage: bettor-ipfs get CID BETTOR_PEER_ID")
+			return errors.New("usage: stortor get CID BETTOR_PEER_ID")
 		}
 		identifier, err := cid.Parse(args[1])
 		if err != nil {
@@ -234,7 +234,7 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		return nil
 	case "cat":
 		if len(args) != 2 {
-			return errors.New("usage: bettor-ipfs cat CID")
+			return errors.New("usage: stortor cat CID")
 		}
 		identifier, err := cid.Parse(args[1])
 		if err != nil {
@@ -248,7 +248,7 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		return err
 	case "pin":
 		if len(args) != 2 {
-			return errors.New("usage: bettor-ipfs pin CID")
+			return errors.New("usage: stortor pin CID")
 		}
 		identifier, err := cid.Parse(args[1])
 		if err != nil {
@@ -264,7 +264,7 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		return nil
 	case "unpin":
 		if len(args) != 2 {
-			return errors.New("usage: bettor-ipfs unpin CID")
+			return errors.New("usage: stortor unpin CID")
 		}
 		identifier, err := cid.Parse(args[1])
 		if err != nil {
@@ -320,9 +320,9 @@ func bettorSocketPath() string {
 	return filepath.Join(home, ".local", "share", "bettor", "control", "circuits.sock")
 }
 func defaultDataDirectory() string {
-	if value := os.Getenv("BETTOR_IPFS_PATH"); value != "" {
+	if value := os.Getenv("STORTOR_PATH"); value != "" {
 		return value
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "share", "bettor-ipfs")
+	return filepath.Join(home, ".local", "share", "stortor")
 }

@@ -1,4 +1,4 @@
-// Package client provides a small Go client for the local Bettor-IPFS daemon.
+// Package client provides a small Go client for the local StorTor daemon.
 package client
 
 import (
@@ -33,7 +33,7 @@ func New(socketPath string) *Client {
 }
 
 func (client *Client) request(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
-	request, err := http.NewRequestWithContext(ctx, method, "http://bettor-ipfs.local"+path, body)
+	request, err := http.NewRequestWithContext(ctx, method, "http://stortor.local"+path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func (client *Client) request(ctx context.Context, method, path string, body io.
 	if response.StatusCode >= 400 {
 		defer response.Body.Close()
 		description, _ := io.ReadAll(io.LimitReader(response.Body, 2048))
-		return nil, fmt.Errorf("Bettor-IPFS API %s: %s", response.Status, description)
+		return nil, fmt.Errorf("StorTor API %s: %s", response.Status, description)
 	}
 	return response, nil
 }

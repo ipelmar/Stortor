@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/ipelmar/Relaytor/src/relaytor"
-	"github.com/ipelmar/bettor-ipfs/src/naming"
+	"github.com/ipelmar/stortor/src/naming"
 	"io"
 )
 

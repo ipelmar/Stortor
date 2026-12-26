@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/ipelmar/Relaytor/src/relaytor"
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
+	stortor "github.com/ipelmar/stortor/src"
 )
 
 type fakeRelaytorClient struct {
@@ -42,7 +42,7 @@ func (*fakeRelaytorClient) Accept(context.Context, relaytor.Invite, relaytor.Ses
 func TestAnnounceUsesRelaytorAndPreservesExistingProvider(t *testing.T) {
 	existing := relaytor.Provider{BettorPeerID: "existing-peer", RelaytorContactID: "existing-contact"}
 	client := &fakeRelaytorClient{providers: []relaytor.Provider{existing}}
-	store, err := bettoripfs.OpenFileStore(t.TempDir())
+	store, err := stortor.OpenFileStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestAnnounceUsesRelaytorAndPreservesExistingProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identifier := bettoripfs.NewBlock([]byte("announce me")).CID
+	identifier := stortor.NewBlock([]byte("announce me")).CID
 	if err := node.Announce(context.Background(), identifier); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestAnnounceUsesRelaytorAndPreservesExistingProvider(t *testing.T) {
 
 func TestAnnounceDoesNotOverwriteOnLookupFailure(t *testing.T) {
 	client := &fakeRelaytorClient{lookupErr: errors.New("circuit temporarily unavailable")}
-	store, err := bettoripfs.OpenFileStore(t.TempDir())
+	store, err := stortor.OpenFileStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestAnnounceDoesNotOverwriteOnLookupFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := node.Announce(context.Background(), bettoripfs.NewBlock([]byte("failure")).CID); err == nil {
+	if err := node.Announce(context.Background(), stortor.NewBlock([]byte("failure")).CID); err == nil {
 		t.Fatal("expected lookup failure")
 	}
 	if client.advertised != nil {
@@ -78,11 +78,11 @@ func TestAnnounceDoesNotOverwriteOnLookupFailure(t *testing.T) {
 }
 
 func TestRelaytorBlockStreamServesVerifiedCIDAndBytes(t *testing.T) {
-	store, err := bettoripfs.OpenFileStore(t.TempDir())
+	store, err := stortor.OpenFileStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	block := bettoripfs.NewBlock([]byte("block bytes travel on the Relaytor stream"))
+	block := stortor.NewBlock([]byte("block bytes travel on the Relaytor stream"))
 	if err := store.Put(block); err != nil {
 		t.Fatal(err)
 	}

@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/ipelmar/Relaytor/src/relaytor"
-	ipfsnode "github.com/ipelmar/bettor-ipfs/src"
-	"github.com/ipelmar/bettor-ipfs/src/exchange"
-	"github.com/ipelmar/bettor-ipfs/src/naming"
-	"github.com/ipelmar/bettor-ipfs/src/unixfs"
+	ipfsnode "github.com/ipelmar/stortor/src"
+	"github.com/ipelmar/stortor/src/exchange"
+	"github.com/ipelmar/stortor/src/naming"
+	"github.com/ipelmar/stortor/src/unixfs"
 	"github.com/ipfs/go-cid"
 )
 
@@ -31,7 +31,7 @@ type Node struct {
 	OnError   func(error)
 }
 
-// RelaytorClient is the sole node-to-node transport used by Bettor-IPFS.
+// RelaytorClient is the sole node-to-node transport used by StorTor.
 // The production implementation is Relaytor's client over Bettor's local API.
 type RelaytorClient interface {
 	Status(context.Context) (relaytor.Status, error)

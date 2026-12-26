@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
+	stortor "github.com/ipelmar/stortor/src"
 	"github.com/ipfs/boxo/ipns"
 	ipfspath "github.com/ipfs/boxo/path"
 	"github.com/ipfs/go-cid"
@@ -22,7 +22,7 @@ func RoutingIdentifier(name string) (cid.Cid, error) {
 	if err != nil {
 		return cid.Undef, err
 	}
-	return bettoripfs.NewBlock([]byte("bettor-ipfs/ipns/" + parsed.String())).CID, nil
+	return stortor.NewBlock([]byte("stortor/ipns/" + parsed.String())).CID, nil
 }
 
 func Publish(directory string, target cid.Cid) (string, error) {

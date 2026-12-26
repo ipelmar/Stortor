@@ -1,15 +1,15 @@
 package naming
 
 import (
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
+	stortor "github.com/ipelmar/stortor/src"
 	"github.com/ipfs/boxo/ipns"
 	"testing"
 )
 
 func TestPublicationKeepsNameAndAdvancesSequence(t *testing.T) {
 	directory := t.TempDir()
-	first := bettoripfs.NewBlock([]byte("first"))
-	second := bettoripfs.NewBlock([]byte("second"))
+	first := stortor.NewBlock([]byte("first"))
+	second := stortor.NewBlock([]byte("second"))
 	name, err := Publish(directory, first.CID)
 	if err != nil {
 		t.Fatal(err)

@@ -3,7 +3,7 @@ package exchange
 
 import (
 	"errors"
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
+	stortor "github.com/ipelmar/stortor/src"
 	message "github.com/ipfs/boxo/bitswap/message"
 	protobuf "github.com/ipfs/boxo/bitswap/message/pb"
 	blocks "github.com/ipfs/go-block-format"
@@ -12,26 +12,26 @@ import (
 )
 
 type BlockReader interface {
-	Get(cid.Cid) (bettoripfs.Block, error)
+	Get(cid.Cid) (stortor.Block, error)
 }
 
-func RequestBlock(stream io.ReadWriter, identifier cid.Cid) (bettoripfs.Block, error) {
+func RequestBlock(stream io.ReadWriter, identifier cid.Cid) (stortor.Block, error) {
 	request := message.New(false)
 	request.AddEntry(identifier, 1, protobuf.Message_Wantlist_Block, true)
 	if err := request.ToNetV1(stream); err != nil {
-		return bettoripfs.Block{}, err
+		return stortor.Block{}, err
 	}
 	response, _, err := message.FromNet(stream)
 	if err != nil {
-		return bettoripfs.Block{}, err
+		return stortor.Block{}, err
 	}
 	for _, received := range response.Blocks() {
 		if received.Cid().Equals(identifier) {
-			block := bettoripfs.Block{CID: identifier, Data: received.RawData()}
+			block := stortor.Block{CID: identifier, Data: received.RawData()}
 			return block, block.Verify()
 		}
 	}
-	return bettoripfs.Block{}, errors.New("provider did not return requested Bitswap block")
+	return stortor.Block{}, errors.New("provider did not return requested Bitswap block")
 }
 
 func ServeRequest(reader io.Reader, writer io.Writer, repository BlockReader) error {

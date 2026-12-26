@@ -1,14 +1,14 @@
 package exchange
 
 import (
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
+	stortor "github.com/ipelmar/stortor/src"
 	"net"
 	"testing"
 )
 
 func TestBitswapMessageExchange(t *testing.T) {
-	repository := bettoripfs.NewMemoryStore()
-	block := bettoripfs.NewBlock([]byte("Bitswap over Relaytor"))
+	repository := stortor.NewMemoryStore()
+	block := stortor.NewBlock([]byte("Bitswap over Relaytor"))
 	if err := repository.Put(block); err != nil {
 		t.Fatal(err)
 	}

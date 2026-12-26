@@ -2,14 +2,14 @@ package retention
 
 import (
 	"bytes"
-	bettoripfs "github.com/ipelmar/bettor-ipfs/src"
-	"github.com/ipelmar/bettor-ipfs/src/unixfs"
+	stortor "github.com/ipelmar/stortor/src"
+	"github.com/ipelmar/stortor/src/unixfs"
 	"testing"
 )
 
 func TestCollectionPreservesPinnedDescendants(t *testing.T) {
 	directory := t.TempDir()
-	repository, err := bettoripfs.OpenFileStore(directory)
+	repository, err := stortor.OpenFileStore(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +25,7 @@ func TestCollectionPreservesPinnedDescendants(t *testing.T) {
 	if err := repository.Pin(root); err != nil {
 		t.Fatal(err)
 	}
-	orphan := bettoripfs.NewBlock([]byte("orphan"))
+	orphan := stortor.NewBlock([]byte("orphan"))
 	if err := repository.Put(orphan); err != nil {
 		t.Fatal(err)
 	}
