@@ -41,3 +41,14 @@ func TestAddThenCatAndPin(t *testing.T) {
 		t.Fatalf("pins output %q does not contain %s", pins.String(), cid)
 	}
 }
+
+func TestParseReplicationSettings(t *testing.T) {
+	var diagnostics bytes.Buffer
+	enabled, maximumBytes, err := parseReplicationSettings([]string{"--accept-replication", "--max-replica-bytes", "4096"}, &diagnostics)
+	if err != nil || !enabled || maximumBytes != 4096 {
+		t.Fatalf("replication settings: enabled=%t max=%d err=%v", enabled, maximumBytes, err)
+	}
+	if _, _, err := parseReplicationSettings([]string{"--max-replica-bytes", "0"}, &diagnostics); err == nil {
+		t.Fatal("accepted a nonpositive replica byte limit")
+	}
+}

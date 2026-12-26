@@ -157,7 +157,7 @@ func (manager *TransferManager) fetchDAG(ctx context.Context, job *transferJob, 
 	}
 	visited[identifier.String()] = true
 	if _, err := manager.store.Get(identifier); err != nil {
-		block, fetchError := manager.node.fetchFromProvider(ctx, identifier, provider.BettorPeerID, provider)
+		block, fetchError := manager.node.fetchFromProvider(ctx, identifier, provider)
 		if fetchError != nil {
 			return fetchError
 		}

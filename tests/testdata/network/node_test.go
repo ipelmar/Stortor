@@ -2,6 +2,7 @@ package network
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -78,6 +79,81 @@ func TestAnnounceDoesNotOverwriteOnLookupFailure(t *testing.T) {
 	}
 }
 
+func TestAnnounceReplicationCapacityOnlyForOptedInNodes(t *testing.T) {
+	client := &fakeRelaytorClient{}
+	store, err := stortor.OpenFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := New(client, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := node.AnnounceReplicationCapacity(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if client.advertised != nil {
+		t.Fatal("replication-disabled node published capacity")
+	}
+	if err := node.EnableReplication(1024); err != nil {
+		t.Fatal(err)
+	}
+	if err := node.AnnounceReplicationCapacity(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.advertised) != 1 || client.advertised[0].BettorPeerID != node.PeerID() {
+		t.Fatalf("replication capacity providers: %+v", client.advertised)
+	}
+}
+
+func TestReplicationRequestRequiresOptIn(t *testing.T) {
+	var response bytes.Buffer
+	node := &Node{}
+	identifier := stortor.NewBlock([]byte("replication opt-in")).CID
+	if err := node.serveReplicationRequest(context.Background(), &response, "contact-id", identifier.String()); err != nil {
+		t.Fatal(err)
+	}
+	var receipt replicaReceipt
+	if err := json.Unmarshal(response.Bytes(), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if receipt.OK || receipt.Error == "" {
+		t.Fatalf("unexpected opt-in response: %+v", receipt)
+	}
+}
+
+func TestReplicationLimitMustBePositive(t *testing.T) {
+	if err := (&Node{}).EnableReplication(0); err == nil {
+		t.Fatal("expected invalid replication limit error")
+	}
+}
+
+func TestReplicaStatusRequiresCompletePinnedDAG(t *testing.T) {
+	store, err := stortor.OpenFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := stortor.NewBlock([]byte("replica status"))
+	if err := store.Put(block); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Pin(block.CID); err != nil {
+		t.Fatal(err)
+	}
+	node := &Node{store: store, peerID: "replica-peer"}
+	var response bytes.Buffer
+	if err := node.serveReplicaStatusRequest(&response, block.CID.String()); err != nil {
+		t.Fatal(err)
+	}
+	var status replicaStatusReply
+	if err := json.Unmarshal(response.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.CID != block.CID.String() || status.BettorPeerID != node.PeerID() || !status.Pinned || status.Error != "" {
+		t.Fatalf("unexpected replica status: %+v", status)
+	}
+}
+
 func TestTransferManagerReportsProviderLookupFailure(t *testing.T) {
 	client := &fakeRelaytorClient{lookupErr: relaytor.ErrNoProvidersFound}
 	store, err := stortor.OpenFileStore(t.TempDir())
@@ -121,7 +197,7 @@ func TestRelaytorBlockStreamServesVerifiedCIDAndBytes(t *testing.T) {
 	defer client.Close()
 	serverDone := make(chan error, 1)
 	go func() {
-		serverDone <- provider.serveBlockStream(server)
+		serverDone <- provider.serveBlockStream(context.Background(), server, "")
 		_ = server.Close()
 	}()
 

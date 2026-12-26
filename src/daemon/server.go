@@ -32,6 +32,7 @@ type Server struct {
 	RepositoryDirectory string
 	BettorSocketPath    string
 	GatewayAddress      string
+	ReplicationMaxBytes int64
 	stop                context.CancelFunc
 	transferManager     *network.TransferManager
 	transferMutex       sync.Mutex
@@ -47,6 +48,8 @@ func (server *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/files", server.addFile)
 	mux.HandleFunc("GET /v1/files/{cid}", server.readFile)
 	mux.HandleFunc("POST /v1/fetch", server.fetch)
+	mux.HandleFunc("POST /v1/replication", server.replicate)
+	mux.HandleFunc("GET /v1/replicas/{cid}", server.listReplicas)
 	mux.HandleFunc("GET /v1/transfers/{cid}", server.transferStatus)
 	mux.HandleFunc("DELETE /v1/transfers/{cid}", server.pauseTransfer)
 	mux.HandleFunc("POST /v1/announce", server.announce)
@@ -111,6 +114,11 @@ func (server *Server) maintainRelaytor(ctx context.Context) {
 	for ctx.Err() == nil {
 		activeNode, err := server.node()
 		if err == nil {
+			if server.ReplicationMaxBytes > 0 {
+				if err := activeNode.EnableReplication(server.ReplicationMaxBytes); err != nil {
+					return
+				}
+			}
 			_ = activeNode.AnnounceAll(ctx)
 			_ = activeNode.Serve(ctx)
 		}
@@ -120,6 +128,48 @@ func (server *Server) maintainRelaytor(ctx context.Context) {
 		case <-time.After(5 * time.Second):
 		}
 	}
+}
+
+func (server *Server) replicate(response http.ResponseWriter, request *http.Request) {
+	var input fetchRequest
+	if json.NewDecoder(io.LimitReader(request.Body, 4096)).Decode(&input) != nil {
+		http.Error(response, "invalid request", 400)
+		return
+	}
+	identifier, err := cid.Decode(input.CID)
+	if err != nil || strings.TrimSpace(input.BettorPeerID) == "" {
+		http.Error(response, "CID and Bettor peer ID required", 400)
+		return
+	}
+	activeNode, err := server.node()
+	if err != nil {
+		http.Error(response, err.Error(), 503)
+		return
+	}
+	if err := activeNode.RequestReplica(request.Context(), identifier, input.BettorPeerID); err != nil {
+		http.Error(response, err.Error(), 502)
+		return
+	}
+	writeJSON(response, 200, map[string]string{"replicated": identifier.String(), "bettor_peer_id": input.BettorPeerID})
+}
+
+func (server *Server) listReplicas(response http.ResponseWriter, request *http.Request) {
+	identifier, err := cid.Decode(request.PathValue("cid"))
+	if err != nil {
+		http.Error(response, "invalid CID", 400)
+		return
+	}
+	activeNode, err := server.node()
+	if err != nil {
+		http.Error(response, err.Error(), 503)
+		return
+	}
+	statuses, err := activeNode.ListReplicas(request.Context(), identifier)
+	if err != nil {
+		http.Error(response, err.Error(), 502)
+		return
+	}
+	writeJSON(response, 200, map[string]any{"cid": identifier.String(), "replicas": statuses})
 }
 
 func writeJSON(response http.ResponseWriter, status int, value any) {

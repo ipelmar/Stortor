@@ -120,6 +120,14 @@ func (store *FileStore) Unpin(identifier CID) error {
 	return err
 }
 
+func (store *FileStore) IsPinned(identifier CID) (bool, error) {
+	_, err := os.Stat(filepath.Join(store.root, "pins", identifier.String()))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (store *FileStore) ListBlocks() ([]CID, error) {
 	entries, err := os.ReadDir(filepath.Join(store.root, "blocks"))
 	if err != nil {

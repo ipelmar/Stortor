@@ -35,6 +35,8 @@ stortor export CID NEW_DESTINATION
 stortor pin CID
 stortor unpin CID
 stortor pins
+stortor replicate CID REPLICA_BETTOR_ID
+stortor replicas CID
 stortor status
 stortor serve
 ```
@@ -42,6 +44,16 @@ stortor serve
 `add` creates CIDv1 DAG-PB UnixFS roots and 256 KiB raw chunks. Directory traversal refuses symlinks and special files. `get` retrieves the full DAG from the selected provider. `export` refuses existing destinations and unsafe link names. `pin` verifies every descendant before recording a recursive root pin. Import and retrieval do not automatically pin content.
 
 `serve` announces stored blocks and names and accepts Relaytor sessions. Provider records are periodically renewed. Expired IPNS records must be republished explicitly.
+
+To volunteer storage, run `stortor start --accept-replication` or `stortor serve --accept-replication`. One replica is limited to 1 GiB by default; set `--max-replica-bytes` to another positive byte count. Opted-in nodes advertise themselves through Relaytor's provider directory. Keep StorTor serving on both the source and replica nodes.
+
+With the content available on your node, request a replica by Bettor peer ID:
+
+```sh
+stortor replicate CID REPLICA_BETTOR_ID
+```
+
+The selected node fetches the complete DAG from the authenticated caller over Relaytor, verifies every block CID, pins the root, and announces it as a provider. Run the command once for each replica. `stortor replicas CID` checks announced providers over Relaytor and reports which currently hold a complete pinned DAG. Replication is opt-in and each request is bounded by the receiver's byte limit. Copies are not automatically repaired when a replica goes offline; request another copy when needed.
 
 ## Garbage collection
 
@@ -104,6 +116,8 @@ The API is HTTP/1.1 over the Unix socket and is intended for local apps. Every s
 | POST | `/v1/files` | Upload raw file bytes; returns `{"cid":"..."}` |
 | GET | `/v1/files/{cid}` | Download a locally stored file |
 | POST | `/v1/fetch` | Start a resumable background DAG transfer using `{"cid":"...","bettor_peer_id":"..."}` |
+| POST | `/v1/replication` | Ask an opted-in Bettor peer to fetch and pin a DAG |
+| GET | `/v1/replicas/{cid}` | Check announced providers for complete pinned copies |
 | GET | `/v1/transfers/{cid}` | Poll block and byte progress for a transfer |
 | DELETE | `/v1/transfers/{cid}` | Pause a transfer; a later POST resumes from verified local blocks |
 | POST | `/v1/announce` | Publish a stored root using `{"cid":"..."}` |
@@ -135,9 +149,11 @@ api := client.New("/home/user/.local/share/stortor/control/stortor.sock")
 status, err := api.Status(ctx)
 identifier, err := api.AddFile(ctx, strings.NewReader("hello"))
 err = api.Fetch(ctx, identifier, providerBettorID)
+err = api.Replicate(ctx, identifier, replicaBettorID)
+replicas, err := api.Replicas(ctx, identifier)
 reader, err := api.ReadFile(ctx, identifier)
 ```
 
 Fetch jobs try all announced providers in sequence. Each verified block is committed as it arrives; after interruption, submitting the same CID starts again and skips those blocks. Transfer status is available at `/v1/transfers/{cid}` and DELETE pauses active work.
 
-The client also provides `FetchTransfer`, `TransferStatus`, `PauseTransfer`, and `Pin`, `Unpin`, `PublishName`, `ResolveName`, and `Stop`. Calls accept a context. The daemon API remains available as HTTP over Unix for apps written in other languages.
+The client also provides `FetchTransfer`, `TransferStatus`, `PauseTransfer`, `Replicate`, and `Pin`, `Unpin`, `PublishName`, `ResolveName`, and `Stop`. Calls accept a context. The daemon API remains available as HTTP over Unix for apps written in other languages.

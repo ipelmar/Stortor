@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -59,11 +60,22 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 	defer releaseRepository()
 	switch args[0] {
 	case "daemon":
+		acceptReplication, maximumReplicaBytes, err := parseReplicationSettings(args[1:], diagnostics)
+		if err != nil {
+			return err
+		}
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
 		server := &daemon.Server{Repository: store, RepositoryDirectory: *root, BettorSocketPath: *socketPath}
+		if acceptReplication {
+			server.ReplicationMaxBytes = maximumReplicaBytes
+		}
 		return server.Serve(ctx, daemon.SocketPath(*root))
 	case "start":
+		acceptReplication, maximumReplicaBytes, err := parseReplicationSettings(args[1:], diagnostics)
+		if err != nil {
+			return err
+		}
 		socket := daemon.SocketPath(*root)
 		if response, err := daemon.Request(daemon.Client(socket), "GET", "/v1/status", nil); err == nil {
 			response.Body.Close()
@@ -94,7 +106,11 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 			return err
 		}
 		defer logFile.Close()
-		command := exec.Command(executable, "-data", *root, "-socket", *socketPath, "daemon")
+		commandArguments := []string{"-data", *root, "-socket", *socketPath, "daemon"}
+		if acceptReplication {
+			commandArguments = append(commandArguments, "--accept-replication", "--max-replica-bytes", strconv.FormatInt(maximumReplicaBytes, 10))
+		}
+		command := exec.Command(executable, commandArguments...)
 		command.Stdin = nil
 		command.Stdout = logFile
 		command.Stderr = logFile
@@ -232,6 +248,55 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		}
 		fmt.Fprintf(output, "fetched %s from Bettor peer %s (%d root bytes)\n", block.CID, args[2], len(block.Data))
 		return nil
+	case "replicate":
+		if len(args) != 3 {
+			return errors.New("usage: stortor replicate CID BETTOR_PEER_ID")
+		}
+		identifier, err := cid.Parse(args[1])
+		if err != nil {
+			return err
+		}
+		node, err := network.New(relaytor.NewClient(*socketPath), store)
+		if err != nil {
+			return err
+		}
+		if err := node.RequestReplica(context.Background(), identifier, args[2]); err != nil {
+			return err
+		}
+		fmt.Fprintf(output, "replica confirmed: %s on Bettor peer %s\n", identifier, args[2])
+		return nil
+	case "replicas":
+		if len(args) != 2 {
+			return errors.New("usage: stortor replicas CID")
+		}
+		identifier, err := cid.Parse(args[1])
+		if err != nil {
+			return err
+		}
+		node, err := network.New(relaytor.NewClient(*socketPath), store)
+		if err != nil {
+			return err
+		}
+		statuses, err := node.ListReplicas(context.Background(), identifier)
+		if err != nil {
+			return err
+		}
+		for _, status := range statuses {
+			state := "offline"
+			if status.Online && status.Pinned {
+				state = "pinned"
+			} else if status.Online {
+				state = "online, not pinned"
+			}
+			if status.Error != "" {
+				state += ": " + status.Error
+			}
+			fmt.Fprintf(output, "%s\t%s\n", status.BettorPeerID, state)
+		}
+		if len(statuses) == 0 {
+			fmt.Fprintln(output, "No providers found for this CID")
+		}
+		return nil
 	case "cat":
 		if len(args) != 2 {
 			return errors.New("usage: stortor cat CID")
@@ -280,10 +345,19 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		}
 		return nil
 	case "serve":
+		acceptReplication, maximumReplicaBytes, err := parseReplicationSettings(args[1:], diagnostics)
+		if err != nil {
+			return err
+		}
 		client := relaytor.NewClient(*socketPath)
 		node, err := network.New(client, store)
 		if err != nil {
 			return err
+		}
+		if acceptReplication {
+			if err := node.EnableReplication(maximumReplicaBytes); err != nil {
+				return err
+			}
 		}
 		node.OnError = func(nodeErr error) {
 			fmt.Fprintln(diagnostics, "provider service:", nodeErr)
@@ -293,7 +367,7 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		if err := node.AnnounceAll(ctx); err != nil {
 			fmt.Fprintln(diagnostics, "provider announcement:", err)
 		}
-		fmt.Fprintf(output, "Serving Bettor peer %s; provider records use Bettor circuits\n", node.PeerID())
+		fmt.Fprintf(output, "Serving Bettor peer %s; replication requests accepted: %t\n", node.PeerID(), acceptReplication)
 		return node.Serve(ctx)
 	case "status":
 		status, statusErr := relaytor.NewClient(*socketPath).Status(context.Background())
@@ -320,4 +394,23 @@ func defaultDataDirectory() string {
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".local", "share", "stortor")
+}
+
+const defaultReplicaByteLimit int64 = 1 << 30
+
+func parseReplicationSettings(arguments []string, diagnostics io.Writer) (bool, int64, error) {
+	settings := flag.NewFlagSet("replication", flag.ContinueOnError)
+	settings.SetOutput(diagnostics)
+	accept := settings.Bool("accept-replication", false, "allow peers to store and pin replicas")
+	maximumBytes := settings.Int64("max-replica-bytes", defaultReplicaByteLimit, "maximum bytes accepted for one replica")
+	if err := settings.Parse(arguments); err != nil {
+		return false, 0, err
+	}
+	if settings.NArg() != 0 {
+		return false, 0, errors.New("unexpected replication option argument")
+	}
+	if *maximumBytes < 1 {
+		return false, 0, errors.New("max-replica-bytes must be positive")
+	}
+	return *accept, *maximumBytes, nil
 }

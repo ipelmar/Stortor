@@ -32,6 +32,10 @@ func TestFileStorePersistsVerifiedBlocksAndPins(t *testing.T) {
 	if !bytes.Equal(loaded.Data, block.Data) {
 		t.Fatalf("loaded %q, want %q", loaded.Data, block.Data)
 	}
+	pinned, err := reopened.IsPinned(block.CID)
+	if err != nil || !pinned {
+		t.Fatalf("IsPinned before unpin: pinned=%t err=%v", pinned, err)
+	}
 	identifiers, err := reopened.ListBlocks()
 	if err != nil || len(identifiers) != 1 || !identifiers[0].Equals(block.CID) {
 		t.Fatalf("listed %v, error %v", identifiers, err)
@@ -41,6 +45,10 @@ func TestFileStorePersistsVerifiedBlocksAndPins(t *testing.T) {
 	}
 	if err := reopened.Unpin(block.CID); err != nil {
 		t.Fatalf("unpin should be idempotent: %v", err)
+	}
+	pinned, err = reopened.IsPinned(block.CID)
+	if err != nil || pinned {
+		t.Fatalf("IsPinned after unpin: pinned=%t err=%v", pinned, err)
 	}
 }
 

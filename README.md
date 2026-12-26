@@ -13,8 +13,12 @@ cd stortor
 export PATH="$HOME/.local/bin:$PATH"
 stortor add ./my-directory
 stortor pin CID
+stortor replicate CID REPLICA_BETTOR_ID
+stortor replicas CID
 stortor serve
 ```
+
+To volunteer as a replica, use `stortor start --accept-replication`. You can bound one replica with `--max-replica-bytes`; the default is 1 GiB.
 
 From another node:
 
@@ -35,7 +39,7 @@ stortor gc
 
 The gateway serves local content at `http://127.0.0.1:8080/ipfs/CID`. Stop repository users before running garbage collection; pin content you want to retain.
 
-Supports UnixFS files/directories, recursive retrieval and pin retention, garbage collection, signed IPNS records, and Bitswap 1.2 protobuf messages over Relaytor. Ordinary Kubo peers cannot connect without a Relaytor transport adapter.
+Supports UnixFS files/directories, recursive retrieval and pin retention, Bettor-ID replica requests, garbage collection, signed IPNS records, and Bitswap 1.2 protobuf messages over Relaytor. Ordinary Kubo peers cannot connect without a Relaytor transport adapter.
 
 See [the detailed guide](docs/README.md) for configuration, protocol details, limitations, and testing.
 

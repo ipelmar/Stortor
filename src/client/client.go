@@ -36,6 +36,13 @@ type TransferProgress struct {
 	Error             string   `json:"error,omitempty"`
 }
 
+type ReplicaStatus struct {
+	BettorPeerID string `json:"bettor_peer_id"`
+	Online       bool   `json:"online"`
+	Pinned       bool   `json:"pinned"`
+	Error        string `json:"error,omitempty"`
+}
+
 func New(socketPath string) *Client {
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
@@ -95,6 +102,34 @@ func (client *Client) ReadFile(ctx context.Context, identifier string) (io.ReadC
 func (client *Client) Fetch(ctx context.Context, identifier, bettorPeerID string) error {
 	_, err := client.FetchTransfer(ctx, identifier, bettorPeerID)
 	return err
+}
+
+func (client *Client) Replicate(ctx context.Context, identifier, bettorPeerID string) error {
+	encoded, err := json.Marshal(map[string]string{"cid": identifier, "bettor_peer_id": bettorPeerID})
+	if err != nil {
+		return err
+	}
+	response, err := client.request(ctx, http.MethodPost, "/v1/replication", bytes.NewReader(encoded))
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	return nil
+}
+
+func (client *Client) Replicas(ctx context.Context, identifier string) ([]ReplicaStatus, error) {
+	response, err := client.request(ctx, http.MethodGet, "/v1/replicas/"+url.PathEscape(identifier), nil)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	var result struct {
+		Replicas []ReplicaStatus `json:"replicas"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		return nil, err
+	}
+	return result.Replicas, nil
 }
 
 func (client *Client) FetchTransfer(ctx context.Context, identifier, bettorPeerID string) (TransferProgress, error) {
