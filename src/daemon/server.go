@@ -138,21 +138,15 @@ func (server *Server) status(response http.ResponseWriter, request *http.Request
 }
 
 func (server *Server) addFile(response http.ResponseWriter, request *http.Request) {
-	data, err := io.ReadAll(io.LimitReader(request.Body, MaximumUploadBytes+1))
-	if err != nil || len(data) > MaximumUploadBytes {
-		http.Error(response, "upload exceeds 64 MiB", http.StatusRequestEntityTooLarge)
-		return
-	}
-	identifier, blocks, err := unixfs.ImportFile(data)
+	limitedReader := &io.LimitedReader{R: request.Body, N: MaximumUploadBytes + 1}
+	identifier, err := unixfs.ImportReader(limitedReader, server.Repository.Put)
 	if err != nil {
 		http.Error(response, err.Error(), 500)
 		return
 	}
-	for _, block := range blocks {
-		if err := server.Repository.Put(block); err != nil {
-			http.Error(response, err.Error(), 500)
-			return
-		}
+	if limitedReader.N == 0 {
+		http.Error(response, "upload exceeds 64 MiB", http.StatusRequestEntityTooLarge)
+		return
 	}
 	if activeNode, nodeError := server.node(); nodeError == nil {
 		_ = activeNode.Announce(request.Context(), identifier)
@@ -195,13 +189,10 @@ func (server *Server) readFile(response http.ResponseWriter, request *http.Reque
 		http.Error(response, "invalid CID", 400)
 		return
 	}
-	data, err := unixfs.ReadFile(identifier, server.Repository.Get)
-	if err != nil {
-		http.Error(response, "file unavailable", 404)
-		return
-	}
 	response.Header().Set("Content-Type", "application/octet-stream")
-	_, _ = response.Write(data)
+	if err := unixfs.WriteFile(identifier, server.Repository.Get, response); err != nil {
+		http.Error(response, "file unavailable", 404)
+	}
 }
 
 type fetchRequest struct {

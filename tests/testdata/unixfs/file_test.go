@@ -2,11 +2,44 @@ package unixfs
 
 import (
 	"bytes"
+	"io"
 	"testing"
 
 	stortor "github.com/ipelmar/stortor/src"
 	"github.com/ipfs/go-cid"
 )
+
+type boundedReadTracker struct {
+	reader  io.Reader
+	largest int
+}
+
+func (tracker *boundedReadTracker) Read(destination []byte) (int, error) {
+	if len(destination) > tracker.largest {
+		tracker.largest = len(destination)
+	}
+	return tracker.reader.Read(destination)
+}
+
+func TestImportReaderProcessesLargeContentInBoundedReads(t *testing.T) {
+	input := bytes.Repeat([]byte("streamed chunk"), DefaultChunkSize*3/14+1)
+	tracker := &boundedReadTracker{reader: bytes.NewReader(input)}
+	store := stortor.NewMemoryStore()
+	identifier, err := ImportReader(tracker, store.Put)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tracker.largest > DefaultChunkSize+1 {
+		t.Fatalf("reader requested %d bytes at once", tracker.largest)
+	}
+	var output bytes.Buffer
+	if err := WriteFile(identifier, store.Get, &output); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(output.Bytes(), input) {
+		t.Fatal("stream import changed file bytes")
+	}
+}
 
 func TestImportAndReadChunkedUnixFSFile(t *testing.T) {
 	input := make([]byte, DefaultChunkSize*2+731)

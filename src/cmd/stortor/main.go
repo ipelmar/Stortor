@@ -240,12 +240,7 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 		if err != nil {
 			return err
 		}
-		data, err := unixfs.ReadFile(identifier, store.Get)
-		if err != nil {
-			return err
-		}
-		_, err = output.Write(data)
-		return err
+		return unixfs.WriteFile(identifier, store.Get, output)
 	case "pin":
 		if len(args) != 2 {
 			return errors.New("usage: stortor pin CID")

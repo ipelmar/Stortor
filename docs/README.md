@@ -90,7 +90,7 @@ It starts two endpoint circuit APIs with relay nodes, publishes and resolves an 
 
 ## Practical limits
 
-The current implementation buffers file imports and reconstructed files in memory. Large deployments need streaming import/export and resource quotas. The gateway is local and read-only. IPNS renewal is manual. Directory imports use ordinary DAG-PB directories rather than HAMT sharding. Provider records expose content identifiers and overlay identities to directory participants; circuit transport is not a guarantee against traffic correlation. A full Kubo RPC API is not implemented.
+File import, export, daemon reads, and gateway responses stream 256 KiB UnixFS chunks instead of buffering whole files. The upload API enforces a 64 MiB limit. The gateway is local and read-only. IPNS renewal is manual. Directory imports use ordinary DAG-PB directories rather than HAMT sharding. Provider records expose content identifiers and overlay identities to directory participants; circuit transport is not a guarantee against traffic correlation. A full Kubo RPC API is not implemented.
 
 ## Background daemon and local API
 

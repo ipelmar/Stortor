@@ -28,22 +28,23 @@ func importFilesystemEntry(sourcePath string, repository BlockRepository) (cid.C
 		return cid.Undef, 0, err
 	}
 	if information.Mode().IsRegular() {
-		contents, err := os.ReadFile(sourcePath)
+		file, err := os.Open(sourcePath)
 		if err != nil {
 			return cid.Undef, 0, err
 		}
-		identifier, blocks, err := ImportFile(contents)
+		identifier, err := ImportReader(file, repository.Put)
+		closeError := file.Close()
 		if err != nil {
 			return cid.Undef, 0, err
 		}
-		var encodedSize uint64
-		for _, block := range blocks {
-			if err := repository.Put(block); err != nil {
-				return cid.Undef, 0, err
-			}
-			encodedSize += uint64(len(block.Data))
+		if closeError != nil {
+			return cid.Undef, 0, closeError
 		}
-		return identifier, encodedSize, nil
+		block, err := repository.Get(identifier)
+		if err != nil {
+			return cid.Undef, 0, err
+		}
+		return identifier, uint64(len(block.Data)), nil
 	}
 	if !information.IsDir() {
 		return cid.Undef, 0, errors.New("only regular files and directories can be imported")
@@ -96,15 +97,11 @@ func ExportFilesystemPath(identifier cid.Cid, destinationPath string, repository
 			return nil
 		}
 	}
-	contents, err := ReadFile(identifier, repository.Get)
-	if err != nil {
-		return err
-	}
 	destination, err := os.OpenFile(destinationPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
-	_, writeError := destination.Write(contents)
+	writeError := WriteFile(identifier, repository.Get, destination)
 	closeError := destination.Close()
 	if writeError != nil {
 		return writeError
