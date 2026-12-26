@@ -79,55 +79,6 @@ func TestAnnounceDoesNotOverwriteOnLookupFailure(t *testing.T) {
 	}
 }
 
-func TestAnnounceReplicationCapacityOnlyForOptedInNodes(t *testing.T) {
-	client := &fakeRelaytorClient{}
-	store, err := stortor.OpenFileStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	node, err := New(client, store)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := node.AnnounceReplicationCapacity(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if client.advertised != nil {
-		t.Fatal("replication-disabled node published capacity")
-	}
-	if err := node.EnableReplication(1024); err != nil {
-		t.Fatal(err)
-	}
-	if err := node.AnnounceReplicationCapacity(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(client.advertised) != 1 || client.advertised[0].BettorPeerID != node.PeerID() {
-		t.Fatalf("replication capacity providers: %+v", client.advertised)
-	}
-}
-
-func TestReplicationRequestRequiresOptIn(t *testing.T) {
-	var response bytes.Buffer
-	node := &Node{}
-	identifier := stortor.NewBlock([]byte("replication opt-in")).CID
-	if err := node.serveReplicationRequest(context.Background(), &response, "contact-id", identifier.String()); err != nil {
-		t.Fatal(err)
-	}
-	var receipt replicaReceipt
-	if err := json.Unmarshal(response.Bytes(), &receipt); err != nil {
-		t.Fatal(err)
-	}
-	if receipt.OK || receipt.Error == "" {
-		t.Fatalf("unexpected opt-in response: %+v", receipt)
-	}
-}
-
-func TestReplicationLimitMustBePositive(t *testing.T) {
-	if err := (&Node{}).EnableReplication(0); err == nil {
-		t.Fatal("expected invalid replication limit error")
-	}
-}
-
 func TestReplicaStatusRequiresCompletePinnedDAG(t *testing.T) {
 	store, err := stortor.OpenFileStore(t.TempDir())
 	if err != nil {
@@ -197,7 +148,7 @@ func TestRelaytorBlockStreamServesVerifiedCIDAndBytes(t *testing.T) {
 	defer client.Close()
 	serverDone := make(chan error, 1)
 	go func() {
-		serverDone <- provider.serveBlockStream(context.Background(), server, "")
+		serverDone <- provider.serveBlockStream(server)
 		_ = server.Close()
 	}()
 

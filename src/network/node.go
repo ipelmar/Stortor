@@ -24,13 +24,11 @@ const providerRefreshInterval = 5 * time.Minute
 const incomingPollInterval = 1 * time.Second
 
 type Node struct {
-	client          RelaytorClient
-	store           *ipfsnode.FileStore
-	peerID          string
-	contactID       relaytor.ContactID
-	maxReplicaBytes int64
-	replicaSlots    chan struct{}
-	OnError         func(error)
+	client    RelaytorClient
+	store     *ipfsnode.FileStore
+	peerID    string
+	contactID relaytor.ContactID
+	OnError   func(error)
 }
 
 // RelaytorClient is the sole node-to-node transport used by StorTor.
@@ -82,11 +80,6 @@ func (node *Node) AnnounceAll(ctx context.Context) error {
 	var firstError error
 	if err := node.AnnouncePublishedNames(ctx); err != nil {
 		firstError = err
-	}
-	if err := node.AnnounceReplicationCapacity(ctx); err != nil {
-		if firstError == nil {
-			firstError = err
-		}
 	}
 	identifiers, err := node.store.ListBlocks()
 	if err != nil {
@@ -210,7 +203,7 @@ func (node *Node) Serve(ctx context.Context) error {
 				session, acceptErr := node.client.Accept(ctx, call.Invite, relaytor.SessionOptions{})
 				if acceptErr == nil {
 					acceptedInvites[inviteKey] = time.Now()
-					go node.serveSession(ctx, session)
+					go node.serveSession(session)
 				} else {
 					node.report(acceptErr)
 				}
@@ -240,15 +233,15 @@ func (node *Node) report(err error) {
 		node.OnError(err)
 	}
 }
-func (node *Node) serveSession(ctx context.Context, session *relaytor.Session) {
+func (node *Node) serveSession(session *relaytor.Session) {
 	defer session.Close()
-	_ = node.serveBlockStream(ctx, session, session.PeerID)
+	_ = node.serveBlockStream(session)
 }
 
 // serveBlockStream implements the one-request raw-block exchange protocol over
 // an established Relaytor stream. It deliberately accepts a stream interface,
 // so protocol behavior can be tested without bypassing Relaytor in production.
-func (node *Node) serveBlockStream(ctx context.Context, stream io.ReadWriteCloser, authenticatedContact relaytor.ContactID) error {
+func (node *Node) serveBlockStream(stream io.ReadWriteCloser) error {
 	reader := bufio.NewReader(stream)
 	var request struct {
 		Name   string `json:"name"`
@@ -267,9 +260,6 @@ func (node *Node) serveBlockStream(ctx context.Context, stream io.ReadWriteClose
 	}
 	if request.Action == "bitswap/1.2" {
 		return exchange.ServeRequest(reader, stream, node.store)
-	}
-	if request.Action == replicationProtocol {
-		return node.serveReplicationRequest(ctx, stream, authenticatedContact, request.CID)
 	}
 	if request.Action == replicaStatusProtocol {
 		return node.serveReplicaStatusRequest(stream, request.CID)

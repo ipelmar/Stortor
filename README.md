@@ -13,12 +13,12 @@ cd stortor
 export PATH="$HOME/.local/bin:$PATH"
 stortor add ./my-directory
 stortor pin CID
-stortor replicate CID REPLICA_BETTOR_ID
+stortor replicate CID SOURCE_BETTOR_ID
 stortor replicas CID
 stortor serve
 ```
 
-To volunteer as a replica, use `stortor start --accept-replication`. You can bound one replica with `--max-replica-bytes`; the default is 1 GiB.
+Replication is an explicit local action: run `stortor replicate CID SOURCE_BETTOR_ID` on the node that wants to keep the copy. No peer can make another node pin content remotely.
 
 From another node:
 

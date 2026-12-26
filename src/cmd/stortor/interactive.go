@@ -36,7 +36,7 @@ func runInteractiveCLI(repositoryDirectory, bettorSocketPath string, input io.Re
 		}
 		fmt.Fprint(output, "\033[2J\033[H\033[1;36m╭────────────────────────────────────────────────────────────╮\n│  STORTOR  ·  Private content network                    │\n╰────────────────────────────────────────────────────────────╯\033[0m\n")
 		fmt.Fprintf(output, "\033[1;32m%s\033[0m  %s\n\n", status, bettor)
-		fmt.Fprint(output, "  1  Start daemon          2  Add a file or directory\n  3  Fetch from Bettor ID  4  View pins\n  5  Pin content           6  Unpin content\n  7  Publish a name        8  Resolve a name\n  9  Export a CID          10 Local gateway\n  11 Stop daemon          12 Garbage collection\n  13 Replicate content     14 Check replicas\n  0  Quit interface\n\nSelect › ")
+		fmt.Fprint(output, "  1  Start daemon          2  Add a file or directory\n  3  Fetch from Bettor ID  4  View pins\n  5  Pin content           6  Unpin content\n  7  Publish a name        8  Resolve a name\n  9  Export a CID          10 Local gateway\n  11 Stop daemon          12 Garbage collection\n  13 Keep a replica        14 Check replicas\n  0  Quit interface\n\nSelect › ")
 		choice, err := reader.ReadString('\n')
 		if err != nil {
 			return err
@@ -47,11 +47,7 @@ func runInteractiveCLI(repositoryDirectory, bettorSocketPath string, input io.Re
 		}
 		if choice == "1" {
 			if status == "○ OFFLINE" {
-				arguments := []string{"-data", repositoryDirectory, "-socket", bettorSocketPath, "start"}
-				if strings.EqualFold(readPrompt(reader, output, "Accept incoming replication requests? (y/N)"), "y") {
-					arguments = append(arguments, "--accept-replication")
-				}
-				if err := run(arguments, reader, output, output); err != nil {
+				if err := run([]string{"-data", repositoryDirectory, "-socket", bettorSocketPath, "start"}, reader, output, output); err != nil {
 					fmt.Fprintln(output, err)
 				}
 			}
@@ -156,7 +152,7 @@ func runInteractiveCLI(repositoryDirectory, bettorSocketPath string, input io.Re
 			showResponse(output, response, err)
 		case "13":
 			identifier := readPrompt(reader, output, "CID to replicate")
-			peerID := readPrompt(reader, output, "Replica Bettor ID")
+			peerID := readPrompt(reader, output, "Source Bettor ID")
 			body, _ := json.Marshal(map[string]string{"cid": identifier, "bettor_peer_id": peerID})
 			response, err := daemon.Request(client, http.MethodPost, "/v1/replication", bytes.NewReader(body))
 			showResponse(output, response, err)

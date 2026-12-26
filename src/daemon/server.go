@@ -32,7 +32,6 @@ type Server struct {
 	RepositoryDirectory string
 	BettorSocketPath    string
 	GatewayAddress      string
-	ReplicationMaxBytes int64
 	stop                context.CancelFunc
 	transferManager     *network.TransferManager
 	transferMutex       sync.Mutex
@@ -114,11 +113,6 @@ func (server *Server) maintainRelaytor(ctx context.Context) {
 	for ctx.Err() == nil {
 		activeNode, err := server.node()
 		if err == nil {
-			if server.ReplicationMaxBytes > 0 {
-				if err := activeNode.EnableReplication(server.ReplicationMaxBytes); err != nil {
-					return
-				}
-			}
 			_ = activeNode.AnnounceAll(ctx)
 			_ = activeNode.Serve(ctx)
 		}
@@ -146,11 +140,11 @@ func (server *Server) replicate(response http.ResponseWriter, request *http.Requ
 		http.Error(response, err.Error(), 503)
 		return
 	}
-	if err := activeNode.RequestReplica(request.Context(), identifier, input.BettorPeerID); err != nil {
+	if err := activeNode.Replicate(request.Context(), identifier, input.BettorPeerID); err != nil {
 		http.Error(response, err.Error(), 502)
 		return
 	}
-	writeJSON(response, 200, map[string]string{"replicated": identifier.String(), "bettor_peer_id": input.BettorPeerID})
+	writeJSON(response, 200, map[string]string{"replicated": identifier.String(), "source_bettor_peer_id": input.BettorPeerID})
 }
 
 func (server *Server) listReplicas(response http.ResponseWriter, request *http.Request) {

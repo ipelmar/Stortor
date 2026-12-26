@@ -35,7 +35,7 @@ stortor export CID NEW_DESTINATION
 stortor pin CID
 stortor unpin CID
 stortor pins
-stortor replicate CID REPLICA_BETTOR_ID
+stortor replicate CID SOURCE_BETTOR_ID
 stortor replicas CID
 stortor status
 stortor serve
@@ -45,15 +45,13 @@ stortor serve
 
 `serve` announces stored blocks and names and accepts Relaytor sessions. Provider records are periodically renewed. Expired IPNS records must be republished explicitly.
 
-To volunteer storage, run `stortor start --accept-replication` or `stortor serve --accept-replication`. One replica is limited to 1 GiB by default; set `--max-replica-bytes` to another positive byte count. Opted-in nodes advertise themselves through Relaytor's provider directory. Keep StorTor serving on both the source and replica nodes.
-
-With the content available on your node, request a replica by Bettor peer ID:
+To keep a replica, run the command on the node that should store the content:
 
 ```sh
-stortor replicate CID REPLICA_BETTOR_ID
+stortor replicate CID SOURCE_BETTOR_ID
 ```
 
-The selected node fetches the complete DAG from the authenticated caller over Relaytor, verifies every block CID, pins the root, and announces it as a provider. Run the command once for each replica. `stortor replicas CID` checks announced providers over Relaytor and reports which currently hold a complete pinned DAG. Replication is opt-in and each request is bounded by the receiver's byte limit. Copies are not automatically repaired when a replica goes offline; request another copy when needed.
+This fetches the complete DAG from the source over Relaytor, verifies every block CID, and pins the root locally. The target node chooses the source; no remote request can make it pin content. Run the command on each node that should keep a copy. `stortor replicas CID` checks announced providers over Relaytor and reports which currently hold a complete pinned DAG. Copies are not automatically repaired when a replica goes offline; run `replicate` again on a node that should store another copy.
 
 ## Garbage collection
 
@@ -116,7 +114,7 @@ The API is HTTP/1.1 over the Unix socket and is intended for local apps. Every s
 | POST | `/v1/files` | Upload raw file bytes; returns `{"cid":"..."}` |
 | GET | `/v1/files/{cid}` | Download a locally stored file |
 | POST | `/v1/fetch` | Start a resumable background DAG transfer using `{"cid":"...","bettor_peer_id":"..."}` |
-| POST | `/v1/replication` | Ask an opted-in Bettor peer to fetch and pin a DAG |
+| POST | `/v1/replication` | Fetch a DAG from a Bettor peer and pin it locally |
 | GET | `/v1/replicas/{cid}` | Check announced providers for complete pinned copies |
 | GET | `/v1/transfers/{cid}` | Poll block and byte progress for a transfer |
 | DELETE | `/v1/transfers/{cid}` | Pause a transfer; a later POST resumes from verified local blocks |
@@ -149,7 +147,7 @@ api := client.New("/home/user/.local/share/stortor/control/stortor.sock")
 status, err := api.Status(ctx)
 identifier, err := api.AddFile(ctx, strings.NewReader("hello"))
 err = api.Fetch(ctx, identifier, providerBettorID)
-err = api.Replicate(ctx, identifier, replicaBettorID)
+err = api.Replicate(ctx, identifier, sourceBettorID)
 replicas, err := api.Replicas(ctx, identifier)
 reader, err := api.ReadFile(ctx, identifier)
 ```
