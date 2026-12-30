@@ -152,7 +152,7 @@ replicas, err := api.Replicas(ctx, identifier)
 reader, err := api.ReadFile(ctx, identifier)
 ```
 
-Fetch jobs try all announced providers in sequence. Each verified block is committed as it arrives; after interruption, submitting the same CID starts again and skips those blocks. Transfer status is available at `/v1/transfers/{cid}` and DELETE pauses active work.
+Fetch jobs distribute work across announced providers, with sequential fallback for each missing block. Each verified block is committed as it arrives; after interruption, submitting the same CID starts again and skips those blocks. Transfer status is available at `/v1/transfers/{cid}` and DELETE pauses active work.
 
 The client also provides `FetchTransfer`, `TransferStatus`, `PauseTransfer`, `Replicate`, and `Pin`, `Unpin`, `PublishName`, `ResolveName`, and `Stop`. Calls accept a context. The daemon API remains available as HTTP over Unix for apps written in other languages.
 
@@ -160,12 +160,27 @@ The client also provides `FetchTransfer`, `TransferStatus`, `PauseTransfer`, `Re
 
 Fetch jobs reuse verified local blocks and count each block once across provider retries, including cached blocks. Block and byte totals grow as the DAG is discovered; they are not an advance file-size estimate. Missing blocks are fetched from announced providers in sequence. Canceling during provider lookup no longer leaves a job permanently queued.
 
-Verified blocks survive daemon restarts. The transfer job registry and progress are in memory: after restarting, submit the CID again to continue using stored blocks. There is no persistent queue that automatically resumes every pending job. Corrupt stored blocks can be replaced when a valid copy is received.
+Verified blocks survive daemon restarts. Download intent and terminal states are saved under transfers/. Active jobs resume automatically after restart when Bettor becomes ready; explicitly paused jobs remain paused. Progress is rebuilt from verified local blocks. Corrupt stored blocks can be replaced when a valid copy is received.
 
 ## Next features
 
-Priorities are persistent download jobs, bounded parallel block requests with provider failover, storage quotas and coordinated collection while the daemon runs. Naming needs automatic renewal and a persisted highest-sequence cache to reject older still-valid records. Large directories need HAMT sharding; the current implementation uses ordinary DAG-PB directories.
+Persistent jobs, bounded parallel fetches and block-storage quotas are implemented. Remaining priorities include coordinated collection while the daemon runs and more efficient persistent provider sessions. Naming needs automatic renewal and a persisted highest-sequence cache to reject older still-valid records. Large directories need HAMT sharding; the current implementation uses ordinary DAG-PB directories.
 
 Replication remains explicitly chosen by the receiving node. Future availability monitoring or repair must preserve that consent: no automatic pinning of strangers' content. Provider announcements describe available content, not a promise to store requested content.
 
 Further release checks should interrupt downloads and daemon processes, fill the disk during import, test concurrent readers and maintenance, and measure memory and throughput with large DAGs. Current tests cover defined cases; they do not establish Kubo feature parity or failure-free operation.
+
+
+## Persistent transfers and quota configuration
+
+The daemon saves a download record before accepting a new job. A record contains the root CID, preferred provider, last saved state and whether work should resume. On startup it waits for Bettor readiness, loads records, and restarts active jobs. Pausing persists that choice before cancellation. Completed jobs stay completed. Counters are recalculated from verified cached blocks after restart rather than trusting saved byte offsets.
+
+Network failures retain the intent to download and are retried approximately every ten seconds while Bettor is ready. Quota failures stop automatic retries; increase the quota or free unpinned content, then submit the same CID again. Corrupt transfer metadata is reported in the daemon log instead of silently discarded. These semantics apply to daemon fetch jobs, not a standalone foreground get command or the separate replication operation.
+
+The transfer manager limits network block requests to four total, processes DAG children in batches of four, and serializes requests to each Relaytor contact. This avoids overlapping calls in a provider's single pending inbox. With one provider, network fetching stays sequential. Existing verified blocks are reused; missing blocks can fall back to other announced providers. No direct IP transport is introduced.
+
+Use `stortor quota BYTES` to set a persistent block-storage limit, `stortor quota` to inspect it, and `stortor quota 0` for unlimited storage. The API provides GET and PUT `/v1/storage`; PUT accepts `{"limit_bytes":10737418240}` and returns limit_bytes and used_bytes. Limits below current usage are rejected. Settings apply to existing daemon processes without restarting.
+
+The limit covers files in blocks/, including leftover temporary block files. It does not cover histories, transfer metadata, logs, keys or filesystem overhead, and is not an OS disk reservation. The store checks available quota while holding a cross-process write lock. With a quota enabled, usage is enumerated for writes, trading throughput for accurate accounting across processes. A corrupted-block replacement needs enough temporary headroom for the new copy. No content is evicted automatically and pins are never removed by the quota mechanism.
+
+Tests cover restoring active versus paused jobs, completed-state persistence, the four-request network bound, and concurrent writes through independent store instances without exceeding a quota. The suite uses race detection and vet. Optional IPNS commands retain their previous behavior; this release adds no renewal or record-sequence changes.

@@ -35,6 +35,7 @@ type Server struct {
 	stop                context.CancelFunc
 	transferManager     *network.TransferManager
 	transferMutex       sync.Mutex
+	transferContext     context.Context
 }
 
 func (server *Server) node() (*network.Node, error) {
@@ -44,6 +45,8 @@ func (server *Server) node() (*network.Node, error) {
 func (server *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/status", server.status)
+	mux.HandleFunc("GET /v1/storage", server.storageQuota)
+	mux.HandleFunc("PUT /v1/storage", server.storageQuota)
 	mux.HandleFunc("POST /v1/files", server.addFile)
 	mux.HandleFunc("GET /v1/files/{cid}", server.readFile)
 	mux.HandleFunc("POST /v1/fetch", server.fetch)
@@ -81,6 +84,7 @@ func (server *Server) Serve(contextToServe context.Context, socketPath string) e
 	}
 	ctx, cancel := context.WithCancel(contextToServe)
 	server.stop = cancel
+	server.transferContext = ctx
 	defer cancel()
 	httpServer := &http.Server{Handler: server.Handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 	gatewayAddress := server.GatewayAddress
@@ -94,6 +98,7 @@ func (server *Server) Serve(contextToServe context.Context, socketPath string) e
 	defer gatewayListener.Close()
 	gatewayServer := &http.Server{Handler: gateway.NewHandler(server.Repository), ReadHeaderTimeout: 5 * time.Second}
 	go server.maintainRelaytor(ctx)
+	go server.maintainTransfers(ctx)
 	go func() { _ = gatewayServer.Serve(gatewayListener) }()
 	go func() {
 		<-ctx.Done()
@@ -260,8 +265,12 @@ func (server *Server) fetch(response http.ResponseWriter, request *http.Request)
 		http.Error(response, err.Error(), 503)
 		return
 	}
-	manager := server.transfers(activeNode)
-	progress, err := manager.Start(context.Background(), identifier, input.BettorPeerID)
+	manager, err := server.transfers(activeNode)
+	if err != nil {
+		http.Error(response, err.Error(), 500)
+		return
+	}
+	progress, err := manager.Start(server.transferParent(), identifier, input.BettorPeerID)
 	if err != nil && progress.State != network.TransferRunning && progress.State != network.TransferQueued {
 		http.Error(response, err.Error(), 409)
 		return
@@ -269,13 +278,17 @@ func (server *Server) fetch(response http.ResponseWriter, request *http.Request)
 	writeJSON(response, http.StatusAccepted, progress)
 }
 
-func (server *Server) transfers(activeNode *network.Node) *network.TransferManager {
+func (server *Server) transfers(activeNode *network.Node) (*network.TransferManager, error) {
 	server.transferMutex.Lock()
 	defer server.transferMutex.Unlock()
 	if server.transferManager == nil {
-		server.transferManager = network.NewTransferManager(activeNode, server.Repository)
+		manager := network.NewTransferManager(activeNode, server.Repository)
+		if err := manager.Restore(server.transferParent()); err != nil {
+			return nil, err
+		}
+		server.transferManager = manager
 	}
-	return server.transferManager
+	return server.transferManager, nil
 }
 
 func (server *Server) transferStatus(response http.ResponseWriter, request *http.Request) {

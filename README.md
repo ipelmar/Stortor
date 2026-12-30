@@ -30,8 +30,6 @@ stortor export CID ./downloaded
 Additional commands:
 
 ```sh
-stortor name publish CID
-stortor name resolve IPNS_NAME PROVIDER_BETTOR_ID
 stortor gateway
 stortor gc --dry-run
 stortor gc
@@ -45,6 +43,21 @@ See [the detailed guide](docs/README.md) for configuration, protocol details, li
 
 ## Interactive use and local API
 
-Run `stortor` for the colored interactive console. Fetches retry announced providers, keep verified blocks on disk, and display transfer progress. Paused or interrupted downloads can be started again by submitting the same CID. Verified blocks survive restarts; pending jobs do not automatically restart. Choose **Start daemon** once; closing the console leaves it running. The console supports import, fetch, pin management, naming, export, gateway access, and shutdown.
+Run `stortor` for the colored interactive console. Fetches retry announced providers, keep verified blocks on disk, and display transfer progress. Paused or interrupted downloads can be started again by submitting the same CID. Active download jobs resume automatically after daemon restart once Bettor is ready. Explicitly paused jobs remain paused. Choose **Start daemon** once; closing the console leaves it running. The console supports import, fetch, pin management, naming, export, gateway access, and shutdown.
 
 For scripts and other apps, `stortor start` creates an owner-only Unix API socket. See the [local API reference](docs/README.md#background-daemon-and-local-api) for endpoints and examples. Use `stortor stop` to shut it down.
+
+
+## Storage limits and recovery
+
+```sh
+stortor quota 10737418240  # 10 GiB of block storage
+stortor quota              # show limit and usage
+stortor quota 0            # unlimited (default)
+```
+
+The quota applies to block writes from imports and downloads across local processes. Reaching it stops new writes; it does not delete content or alter pins. Unpin unwanted content and run garbage collection, or raise the limit, then resubmit the download.
+
+Daemon downloads persist their intent, reuse verified blocks after restart, and retry network failures while running. Fetching allows at most four network block requests across the daemon's transfer manager and one active request per provider contact. Multiple providers can supply different blocks in parallel.
+
+Pin and unpin work directly with CIDs. IPNS naming is optional and is not required for storage or replication; no automatic naming renewal is enabled.

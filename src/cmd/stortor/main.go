@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -58,6 +59,24 @@ func run(args []string, input io.Reader, output, diagnostics io.Writer) error {
 	}
 	defer releaseRepository()
 	switch args[0] {
+	case "quota":
+		if len(args) > 2 {
+			return errors.New("usage: stortor quota [BYTES; 0 means unlimited]")
+		}
+		if len(args) == 2 {
+			limit, err := strconv.ParseInt(args[1], 10, 64)
+			if err != nil {
+				return err
+			}
+			if err = store.SetQuota(limit); err != nil {
+				return err
+			}
+		}
+		usage, err := store.StorageUsage()
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(output).Encode(usage)
 	case "daemon":
 		if len(args) != 1 {
 			return errors.New("usage: stortor daemon")

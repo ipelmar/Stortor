@@ -9,7 +9,6 @@ import (
 
 	"github.com/ipelmar/Relaytor/src/relaytor"
 	stortor "github.com/ipelmar/stortor/src"
-	"github.com/ipelmar/stortor/src/unixfs"
 	"github.com/ipfs/go-cid"
 )
 
@@ -36,23 +35,28 @@ type TransferProgress struct {
 }
 
 type transferJob struct {
-	progress TransferProgress
-	cancel   context.CancelFunc
-	done     chan struct{}
-	counted  map[string]bool
+	progress  TransferProgress
+	cancel    context.CancelFunc
+	done      chan struct{}
+	counted   map[string]bool
+	preferred string
+	resume    bool
+	providers []relaytor.Provider
 }
 
 // TransferManager persists block-level completion after each verified CID so a
 // later retry can skip blocks already present in the repository.
 type TransferManager struct {
-	node  *Node
-	store *stortor.FileStore
-	mutex sync.RWMutex
-	jobs  map[string]*transferJob
+	node          *Node
+	store         *stortor.FileStore
+	mutex         sync.RWMutex
+	jobs          map[string]*transferJob
+	slots         chan struct{}
+	providerLocks sync.Map
 }
 
 func NewTransferManager(node *Node, store *stortor.FileStore) *TransferManager {
-	return &TransferManager{node: node, store: store, jobs: make(map[string]*transferJob)}
+	return &TransferManager{node: node, store: store, jobs: make(map[string]*transferJob), slots: make(chan struct{}, 4)}
 }
 
 func (manager *TransferManager) Start(parent context.Context, identifier cid.Cid, preferredPeerID string) (TransferProgress, error) {
@@ -65,6 +69,13 @@ func (manager *TransferManager) Start(parent context.Context, identifier cid.Cid
 	}
 	ctx, cancel := context.WithCancel(parent)
 	job := &transferJob{progress: TransferProgress{CID: key, State: TransferQueued, UpdatedAt: time.Now()}, cancel: cancel, done: make(chan struct{})}
+	job.preferred = preferredPeerID
+	job.resume = true
+	if err := manager.persist(job); err != nil {
+		cancel()
+		manager.mutex.Unlock()
+		return TransferProgress{}, err
+	}
 	manager.jobs[key] = job
 	initialProgress := cloneProgress(job.progress)
 	manager.mutex.Unlock()
@@ -89,8 +100,15 @@ func (manager *TransferManager) Pause(identifier string) bool {
 	if job == nil || job.progress.State != TransferRunning && job.progress.State != TransferQueued {
 		return false
 	}
+	previous := job.progress
+	job.resume = false
 	job.progress.State = TransferPaused
 	job.progress.UpdatedAt = time.Now()
+	if err := manager.persist(job); err != nil {
+		job.resume = true
+		job.progress = previous
+		return false
+	}
 	job.cancel()
 	return true
 }
@@ -147,6 +165,7 @@ func (manager *TransferManager) run(ctx context.Context, job *transferJob, root 
 	for _, provider := range unique {
 		job.progress.ProviderBettorIDs = append(job.progress.ProviderBettorIDs, provider.BettorPeerID)
 	}
+	job.providers = unique
 	manager.mutex.Unlock()
 	var lastError error
 	for _, provider := range unique {
@@ -164,46 +183,6 @@ func (manager *TransferManager) run(ctx context.Context, job *transferJob, root 
 	manager.finish(job, TransferFailed, fmt.Errorf("all providers failed: %w", lastError))
 }
 
-func (manager *TransferManager) fetchDAG(ctx context.Context, job *transferJob, identifier cid.Cid, provider relaytor.Provider, visited map[string]bool) error {
-	if visited[identifier.String()] {
-		return nil
-	}
-	visited[identifier.String()] = true
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	block, err := manager.store.Get(identifier)
-	if err != nil {
-		block, err = manager.node.fetchFromProvider(ctx, identifier, provider)
-		if err != nil {
-			return err
-		}
-	}
-	children, err := unixfs.ChildCIDs(block)
-	if err != nil {
-		return err
-	}
-	manager.mutex.Lock()
-	if job.counted == nil {
-		job.counted = make(map[string]bool)
-	}
-	if !job.counted[identifier.String()] {
-		job.counted[identifier.String()] = true
-		job.progress.BlocksTotal++
-		job.progress.BytesTotal += int64(len(block.Data))
-		job.progress.BlocksComplete++
-		job.progress.BytesComplete += int64(len(block.Data))
-	}
-	job.progress.UpdatedAt = time.Now()
-	manager.mutex.Unlock()
-	for _, child := range children {
-		if err := manager.fetchDAG(ctx, job, child, provider, visited); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (manager *TransferManager) finish(job *transferJob, state TransferState, err error) {
 	manager.mutex.Lock()
 	defer manager.mutex.Unlock()
@@ -211,9 +190,15 @@ func (manager *TransferManager) finish(job *transferJob, state TransferState, er
 		return
 	}
 	job.progress.State = state
+	if state == TransferComplete || (state == TransferFailed && errors.Is(err, stortor.ErrQuotaExceeded)) {
+		job.resume = false
+	}
 	job.progress.UpdatedAt = time.Now()
 	if err != nil {
 		job.progress.Error = err.Error()
+	}
+	if saveError := manager.persist(job); saveError != nil {
+		job.progress.Error = "save transfer state: " + saveError.Error()
 	}
 }
 

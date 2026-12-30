@@ -62,12 +62,20 @@ func (store *FileStore) Put(block Block) error {
 	}
 	store.mutex.Lock()
 	defer store.mutex.Unlock()
+	lock, err := store.storageLock()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	path := store.blockPath(block.CID)
 	if data, err := os.ReadFile(path); err == nil {
 		if existing := (Block{CID: block.CID, Data: data}); existing.Verify() == nil {
 			return nil
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := store.checkQuota(int64(len(block.Data))); err != nil {
 		return err
 	}
 	file, err := os.CreateTemp(filepath.Dir(path), ".block-")

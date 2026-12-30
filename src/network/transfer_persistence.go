@@ -1,0 +1,97 @@
+package network
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+
+	stortor "github.com/ipelmar/stortor/src"
+	"github.com/ipfs/go-cid"
+)
+
+type savedTransfer struct {
+	Progress  TransferProgress `json:"progress"`
+	Preferred string           `json:"preferred"`
+	Resume    bool             `json:"resume"`
+}
+
+func (manager *TransferManager) persist(job *transferJob) error {
+	return stortor.WriteRepositoryJSON(filepath.Join(manager.store.Directory(), "transfers", job.progress.CID+".json"), savedTransfer{job.progress, job.preferred, job.resume})
+}
+
+// Restore loads terminal states and schedules only jobs that were active at shutdown.
+func (manager *TransferManager) Restore(ctx context.Context) error {
+	entries, err := os.ReadDir(filepath.Join(manager.store.Directory(), "transfers"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(manager.store.Directory(), "transfers", entry.Name()))
+		if err != nil {
+			return err
+		}
+		var saved savedTransfer
+		if err = json.Unmarshal(data, &saved); err != nil {
+			return err
+		}
+		identifier, err := cid.Decode(saved.Progress.CID)
+		if err != nil {
+			return err
+		}
+		if entry.Name() != identifier.String()+".json" {
+			return errors.New("invalid transfer filename")
+		}
+		manager.mutex.Lock()
+		_, exists := manager.jobs[identifier.String()]
+		manager.mutex.Unlock()
+		if exists {
+			continue
+		}
+		if saved.Resume {
+			if _, err = manager.Start(ctx, identifier, saved.Preferred); err != nil {
+				return err
+			}
+		} else {
+			done := make(chan struct{})
+			close(done)
+			manager.mutex.Lock()
+			manager.jobs[identifier.String()] = &transferJob{progress: saved.Progress, preferred: saved.Preferred, done: done}
+			manager.mutex.Unlock()
+		}
+	}
+	return nil
+}
+
+// RetryInterrupted preserves download intent across temporary network outages.
+func (manager *TransferManager) RetryInterrupted(ctx context.Context) {
+	manager.mutex.RLock()
+	var retry []savedTransfer
+	for _, job := range manager.jobs {
+		if !job.resume {
+			continue
+		}
+		select {
+		case <-job.done:
+			retry = append(retry, savedTransfer{job.progress, job.preferred, true})
+		default:
+		}
+	}
+	manager.mutex.RUnlock()
+	for _, saved := range retry {
+		if ctx.Err() != nil {
+			return
+		}
+		id, err := cid.Decode(saved.Progress.CID)
+		if err == nil {
+			_, _ = manager.Start(ctx, id, saved.Preferred)
+		}
+	}
+}
