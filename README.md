@@ -39,12 +39,12 @@ stortor gc
 
 The gateway serves local content at `http://127.0.0.1:8080/ipfs/CID`. Stop repository users before running garbage collection; pin content you want to retain.
 
-Supports UnixFS files/directories, recursive retrieval and pin retention, Bettor-ID replica requests, garbage collection, signed IPNS records, and Bitswap 1.2 protobuf messages over Relaytor. Ordinary Kubo peers cannot connect without a Relaytor transport adapter.
+Supports UnixFS files/directories, recursive retrieval and pin retention, explicit local replication, garbage collection, signed IPNS records, and Bitswap 1.2 protobuf messages over Relaytor. Ordinary Kubo peers cannot connect without a Relaytor transport adapter.
 
 See [the detailed guide](docs/README.md) for configuration, protocol details, limitations, and testing.
 
 ## Interactive use and local API
 
-Run `stortor` for the colored interactive console. Fetches retry announced providers, keep verified blocks on disk, and display transfer progress. Paused or interrupted downloads can be started again by submitting the same CID. Choose **Start daemon** once; closing the console leaves it running. The console supports import, fetch, pin management, naming, export, gateway access, and shutdown.
+Run `stortor` for the colored interactive console. Fetches retry announced providers, keep verified blocks on disk, and display transfer progress. Paused or interrupted downloads can be started again by submitting the same CID. Verified blocks survive restarts; pending jobs do not automatically restart. Choose **Start daemon** once; closing the console leaves it running. The console supports import, fetch, pin management, naming, export, gateway access, and shutdown.
 
 For scripts and other apps, `stortor start` creates an owner-only Unix API socket. See the [local API reference](docs/README.md#background-daemon-and-local-api) for endpoints and examples. Use `stortor stop` to shut it down.

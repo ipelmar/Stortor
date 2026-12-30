@@ -155,3 +155,17 @@ reader, err := api.ReadFile(ctx, identifier)
 Fetch jobs try all announced providers in sequence. Each verified block is committed as it arrives; after interruption, submitting the same CID starts again and skips those blocks. Transfer status is available at `/v1/transfers/{cid}` and DELETE pauses active work.
 
 The client also provides `FetchTransfer`, `TransferStatus`, `PauseTransfer`, `Replicate`, and `Pin`, `Unpin`, `PublishName`, `ResolveName`, and `Stop`. Calls accept a context. The daemon API remains available as HTTP over Unix for apps written in other languages.
+
+## Transfer recovery details
+
+Fetch jobs reuse verified local blocks and count each block once across provider retries, including cached blocks. Block and byte totals grow as the DAG is discovered; they are not an advance file-size estimate. Missing blocks are fetched from announced providers in sequence. Canceling during provider lookup no longer leaves a job permanently queued.
+
+Verified blocks survive daemon restarts. The transfer job registry and progress are in memory: after restarting, submit the CID again to continue using stored blocks. There is no persistent queue that automatically resumes every pending job. Corrupt stored blocks can be replaced when a valid copy is received.
+
+## Next features
+
+Priorities are persistent download jobs, bounded parallel block requests with provider failover, storage quotas and coordinated collection while the daemon runs. Naming needs automatic renewal and a persisted highest-sequence cache to reject older still-valid records. Large directories need HAMT sharding; the current implementation uses ordinary DAG-PB directories.
+
+Replication remains explicitly chosen by the receiving node. Future availability monitoring or repair must preserve that consent: no automatic pinning of strangers' content. Provider announcements describe available content, not a promise to store requested content.
+
+Further release checks should interrupt downloads and daemon processes, fill the disk during import, test concurrent readers and maintenance, and measure memory and throughput with large DAGs. Current tests cover defined cases; they do not establish Kubo feature parity or failure-free operation.
