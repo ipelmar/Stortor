@@ -192,3 +192,17 @@ StorTor saves private Relaytor checkpoints under the repository's `relaytor/` di
 ### Provider concurrency
 
 StorTor keeps inbox polling and provider announcements separate. Up to four incoming calls can be establishing routes at a time, within an eight-session cap for new incoming work. An unsuccessful setup has a 15-second retry cooldown. The provider starts serving when one route works in each direction, and Relaytor builds standby paths in the background. These limits apply to the provider's incoming call loop. Bettor's local circuit limit can constrain it further.
+
+### Directory and provider API
+
+The status response includes `directory_api: true` when these routes are supported.
+The API listens on the same owner-only Unix socket as the rest of the daemon.
+
+| Method and path | Behavior |
+| --- | --- |
+| `POST /v1/import` | Import an absolute path supplied as `{"path":"/absolute/path","pin":true}`. StorTor reads regular files and directories from its local filesystem and returns the root CID. `pin` defaults to false. |
+| `HEAD /v1/blocks/{cid}` | Check whether the root block is present locally. |
+| `GET /v1/directories/{cid}` | List immediate UnixFS directory entries as a map of names to CIDs. |
+| `GET /v1/providers/{cid}` | Look up provider Bettor IDs through Relaytor. |
+| `POST /v1/fetch` | Submit a download job. The `bettor_peer_id` field is optional; by default the daemon chooses from the announced providers. |
+| `GET /v1/files/{cid}?complete=true` | Check that all file blocks are present before streaming bytes, so a client can fetch and retry after a missing-block response. |

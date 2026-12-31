@@ -51,6 +51,10 @@ func (server *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/files", server.addFile)
 	mux.HandleFunc("GET /v1/files/{cid}", server.readFile)
 	mux.HandleFunc("POST /v1/fetch", server.fetch)
+	mux.HandleFunc("POST /v1/import", server.importLocalPath)
+	mux.HandleFunc("HEAD /v1/blocks/{cid}", server.hasBlock)
+	mux.HandleFunc("GET /v1/directories/{cid}", server.directoryLinks)
+	mux.HandleFunc("GET /v1/providers/{cid}", server.findProviders)
 	mux.HandleFunc("POST /v1/replication", server.replicate)
 	mux.HandleFunc("GET /v1/replicas/{cid}", server.listReplicas)
 	mux.HandleFunc("GET /v1/transfers/{cid}", server.transferStatus)
@@ -180,10 +184,10 @@ func writeJSON(response http.ResponseWriter, status int, value any) {
 func (server *Server) status(response http.ResponseWriter, request *http.Request) {
 	status, err := relaytor.NewClient(server.BettorSocketPath).Status(request.Context())
 	if err != nil {
-		writeJSON(response, 200, map[string]any{"api_version": 1, "bettor_ready": false, "error": err.Error()})
+		writeJSON(response, 200, map[string]any{"api_version": 1, "directory_api": true, "bettor_ready": false, "error": err.Error()})
 		return
 	}
-	writeJSON(response, 200, map[string]any{"api_version": 1, "bettor_ready": status.Ready, "bettor_peer_id": status.BettorID})
+	writeJSON(response, 200, map[string]any{"api_version": 1, "directory_api": true, "bettor_ready": status.Ready, "bettor_peer_id": status.BettorID})
 }
 
 func (server *Server) addFile(response http.ResponseWriter, request *http.Request) {
@@ -258,6 +262,13 @@ func (server *Server) readFile(response http.ResponseWriter, request *http.Reque
 		http.Error(response, "file unavailable", 404)
 		return
 	}
+	// Clients that can fetch missing content may request a check before any bytes are written.
+	if request.URL.Query().Get("complete") == "true" {
+		if _, err := retention.ReachableBlocks(identifier, server.Repository); err != nil {
+			http.Error(response, "file blocks unavailable", http.StatusNotFound)
+			return
+		}
+	}
 	response.Header().Set("Content-Type", "application/octet-stream")
 	response.Header().Set("Content-Length", strconv.FormatUint(size, 10))
 	if err := unixfs.WriteFile(identifier, get, response); err != nil {
@@ -278,8 +289,8 @@ func (server *Server) fetch(response http.ResponseWriter, request *http.Request)
 		return
 	}
 	identifier, err := cid.Decode(input.CID)
-	if err != nil || strings.TrimSpace(input.BettorPeerID) == "" {
-		http.Error(response, "CID and Bettor peer ID required", 400)
+	if err != nil {
+		http.Error(response, "invalid CID", 400)
 		return
 	}
 	activeNode, err := server.node()
