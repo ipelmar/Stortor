@@ -55,3 +55,31 @@ func TestRestoreResumesActiveAndPreservesPaused(t *testing.T) {
 		t.Fatal(progress)
 	}
 }
+
+func TestTransferFallsBackWhenPreferredProviderDisappears(t *testing.T) {
+	store, err := stortor.OpenFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := stortor.NewBlock([]byte("cached root"))
+	if err = store.Put(block); err != nil {
+		t.Fatal(err)
+	}
+	node, err := New(&fakeRelaytorClient{providers: []relaytor.Provider{{BettorPeerID: "available"}}}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager := NewTransferManager(node, store)
+	if _, err = manager.Start(context.Background(), block.CID, "gone"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-manager.jobs[block.CID.String()].done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("transfer did not finish")
+	}
+	progress, _ := manager.Get(block.CID.String())
+	if progress.State != TransferComplete || len(progress.ProviderBettorIDs) != 1 || progress.ProviderBettorIDs[0] != "available" {
+		t.Fatalf("transfer did not fall back: %+v", progress)
+	}
+}

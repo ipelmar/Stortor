@@ -141,12 +141,11 @@ func (manager *TransferManager) run(ctx context.Context, job *transferJob, root 
 				break
 			}
 		}
-		if selected < 0 {
-			manager.finish(job, TransferFailed, errors.New("requested provider does not advertise this CID"))
-			return
+		if selected > 0 {
+			preferred := unique[selected]
+			copy(unique[1:selected+1], unique[:selected])
+			unique[0] = preferred
 		}
-		preferred := unique[selected]
-		unique = append([]relaytor.Provider{preferred}, append(unique[:selected], unique[selected+1:]...)...)
 	}
 	manager.mutex.Lock()
 	if job.progress.State == TransferPaused {
@@ -167,20 +166,14 @@ func (manager *TransferManager) run(ctx context.Context, job *transferJob, root 
 	}
 	job.providers = unique
 	manager.mutex.Unlock()
-	var lastError error
-	for _, provider := range unique {
-		if ctx.Err() != nil {
-			manager.finish(job, TransferPaused, ctx.Err())
-			return
-		}
-		if err := manager.fetchDAG(ctx, job, root, provider, make(map[string]bool)); err == nil {
-			manager.finish(job, TransferComplete, nil)
-			return
-		} else {
-			lastError = err
-		}
+	err = manager.fetchDAG(ctx, job, root, unique[0], make(map[string]bool))
+	if err == nil {
+		manager.finish(job, TransferComplete, nil)
+	} else if ctx.Err() != nil {
+		manager.finish(job, TransferPaused, ctx.Err())
+	} else {
+		manager.finish(job, TransferFailed, fmt.Errorf("fetch DAG: %w", err))
 	}
-	manager.finish(job, TransferFailed, fmt.Errorf("all providers failed: %w", lastError))
 }
 
 func (manager *TransferManager) finish(job *transferJob, state TransferState, err error) {
