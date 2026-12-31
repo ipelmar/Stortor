@@ -73,14 +73,19 @@ func (manager *TransferManager) Restore(ctx context.Context) error {
 // RetryInterrupted preserves download intent across temporary network outages.
 func (manager *TransferManager) RetryInterrupted(ctx context.Context) {
 	manager.mutex.RLock()
-	var retry []savedTransfer
+	type retryCandidate struct {
+		job        *transferJob
+		identifier string
+		preferred  string
+	}
+	var retry []retryCandidate
 	for _, job := range manager.jobs {
 		if !job.resume {
 			continue
 		}
 		select {
 		case <-job.done:
-			retry = append(retry, savedTransfer{job.progress, job.preferred, true})
+			retry = append(retry, retryCandidate{job, job.progress.CID, job.preferred})
 		default:
 		}
 	}
@@ -89,9 +94,9 @@ func (manager *TransferManager) RetryInterrupted(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		id, err := cid.Decode(saved.Progress.CID)
+		id, err := cid.Decode(saved.identifier)
 		if err == nil {
-			_, _ = manager.Start(ctx, id, saved.Preferred)
+			_, _ = manager.start(ctx, id, saved.preferred, saved.job)
 		}
 	}
 }

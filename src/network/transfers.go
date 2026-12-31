@@ -60,8 +60,17 @@ func NewTransferManager(node *Node, store *stortor.FileStore) *TransferManager {
 }
 
 func (manager *TransferManager) Start(parent context.Context, identifier cid.Cid, preferredPeerID string) (TransferProgress, error) {
+	return manager.start(parent, identifier, preferredPeerID, nil)
+}
+
+func (manager *TransferManager) start(parent context.Context, identifier cid.Cid, preferredPeerID string, retrying *transferJob) (TransferProgress, error) {
+
 	key := identifier.String()
 	manager.mutex.Lock()
+	if retrying != nil && (manager.jobs[key] != retrying || !retrying.resume) {
+		manager.mutex.Unlock()
+		return TransferProgress{}, errors.New("transfer no longer scheduled for retry")
+	}
 	if existing := manager.jobs[key]; existing != nil && (existing.progress.State == TransferQueued || existing.progress.State == TransferRunning) {
 		progress := cloneProgress(existing.progress)
 		manager.mutex.Unlock()
@@ -97,15 +106,16 @@ func (manager *TransferManager) Pause(identifier string) bool {
 	manager.mutex.Lock()
 	defer manager.mutex.Unlock()
 	job := manager.jobs[identifier]
-	if job == nil || job.progress.State != TransferRunning && job.progress.State != TransferQueued {
+	if job == nil || (!job.resume && job.progress.State != TransferRunning && job.progress.State != TransferQueued) {
 		return false
 	}
 	previous := job.progress
+	wasResumable := job.resume
 	job.resume = false
 	job.progress.State = TransferPaused
 	job.progress.UpdatedAt = time.Now()
 	if err := manager.persist(job); err != nil {
-		job.resume = true
+		job.resume = wasResumable
 		job.progress = previous
 		return false
 	}
