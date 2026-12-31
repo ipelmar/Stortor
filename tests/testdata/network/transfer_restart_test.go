@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/ipelmar/Relaytor/src/relaytor"
 	stortor "github.com/ipelmar/stortor/src"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -81,5 +82,34 @@ func TestTransferFallsBackWhenPreferredProviderDisappears(t *testing.T) {
 	progress, _ := manager.Get(block.CID.String())
 	if progress.State != TransferComplete || len(progress.ProviderBettorIDs) != 1 || progress.ProviderBettorIDs[0] != "available" {
 		t.Fatalf("transfer did not fall back: %+v", progress)
+	}
+}
+
+func TestCorruptJournalDoesNotStartPartiallyRestoredJobs(t *testing.T) {
+	store, err := stortor.OpenFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := stortor.NewBlock([]byte("needs provider")).CID
+	directory := filepath.Join(store.Directory(), "transfers")
+	saved := savedTransfer{Progress: TransferProgress{CID: id.String(), State: TransferRunning}, Resume: true}
+	if err := stortor.WriteRepositoryJSON(filepath.Join(directory, id.String()+".json"), saved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "zzz.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	node, err := New(&fakeRelaytorClient{}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	manager := NewTransferManager(node, store)
+	if err := manager.Restore(ctx); err == nil {
+		t.Fatal("corrupt journal was accepted")
+	}
+	if _, exists := manager.Get(id.String()); exists {
+		t.Fatal("restore started a job before validating all records")
 	}
 }

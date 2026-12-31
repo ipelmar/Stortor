@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -30,25 +31,36 @@ func (manager *TransferManager) Restore(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	type record struct {
+		identifier cid.Cid
+		savedTransfer
+	}
+	records := make([]record, 0, len(entries))
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(manager.store.Directory(), "transfers", entry.Name()))
 		if err != nil {
-			return err
+			return fmt.Errorf("restore transfer %s: %w", entry.Name(), err)
 		}
 		var saved savedTransfer
 		if err = json.Unmarshal(data, &saved); err != nil {
-			return err
+			return fmt.Errorf("restore transfer %s: %w", entry.Name(), err)
 		}
 		identifier, err := cid.Decode(saved.Progress.CID)
 		if err != nil {
-			return err
+			return fmt.Errorf("restore transfer %s: %w", entry.Name(), err)
 		}
 		if entry.Name() != identifier.String()+".json" {
-			return errors.New("invalid transfer filename")
+			return fmt.Errorf("transfer record %s does not match CID %s", entry.Name(), identifier)
 		}
+		records = append(records, record{identifier, saved})
+	}
+	// Validate the whole journal before starting workers. A failed restore
+	// must not leave workers behind on a manager the daemon will discard.
+	for _, saved := range records {
+		identifier := saved.identifier
 		manager.mutex.Lock()
 		_, exists := manager.jobs[identifier.String()]
 		manager.mutex.Unlock()
