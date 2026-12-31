@@ -188,3 +188,7 @@ Tests cover restoring active versus paused jobs, completed-state persistence, th
 ### Relaytor checkpoints for block downloads
 
 StorTor saves private Relaytor checkpoints under the repository's `relaytor/` directory. Restarting a provider restores saved incoming sessions. A resumed download reuses verified cached blocks and can reopen a checkpoint for a missing block. If the provider lost its checkpoint, StorTor opens a fresh call. A partial response is requested again from the start of that block and verified against its CID before storage. Updated providers support checkpointed block requests. Older providers can still serve the legacy Bitswap exchange when they reject the new request format.
+
+### Provider concurrency
+
+StorTor keeps inbox polling and provider announcements separate. Up to four incoming calls can be establishing routes at a time, within an eight-session cap for new incoming work. An unsuccessful setup has a 15-second retry cooldown. The provider starts serving when one route works in each direction, and Relaytor builds standby paths in the background. These limits apply to the provider's incoming call loop. Bettor's local circuit limit can constrain it further.

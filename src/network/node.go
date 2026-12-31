@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 	"time"
 
 	"github.com/ipelmar/Relaytor/src/relaytor"
@@ -24,11 +25,12 @@ const providerRefreshInterval = 5 * time.Minute
 const incomingPollInterval = 1 * time.Second
 
 type Node struct {
-	client    RelaytorClient
-	store     *ipfsnode.FileStore
-	peerID    string
-	contactID relaytor.ContactID
-	OnError   func(error)
+	client      RelaytorClient
+	store       *ipfsnode.FileStore
+	peerID      string
+	contactID   relaytor.ContactID
+	OnError     func(error)
+	reportMutex sync.Mutex
 }
 
 // RelaytorClient is the sole node-to-node transport used by StorTor.
@@ -89,7 +91,13 @@ func (node *Node) AnnounceAll(ctx context.Context) error {
 		return err
 	}
 	for _, identifier := range identifiers {
-		if err := node.Announce(ctx, identifier); err != nil && firstError == nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		announcement, cancel := context.WithTimeout(ctx, 20*time.Second)
+		err := node.Announce(announcement, identifier)
+		cancel()
+		if err != nil && firstError == nil {
 			firstError = err
 		}
 	}
@@ -190,63 +198,10 @@ func (node *Node) FetchRecursive(ctx context.Context, identifier cid.Cid, peerID
 	}
 	return fetch(identifier)
 }
-func (node *Node) Serve(ctx context.Context) error {
-	pollTicker := time.NewTicker(incomingPollInterval)
-	refreshTicker := time.NewTicker(providerRefreshInterval)
-	defer pollTicker.Stop()
-	defer refreshTicker.Stop()
-	acceptedInvites := make(map[string]time.Time)
-	if client, ok := node.client.(checkpointClient); ok {
-		node.resumeProviders(ctx, client)
-	}
-	for {
-		poll, pollCancel := context.WithTimeout(ctx, 5*time.Second)
-		call, found, err := node.client.Incoming(poll)
-		pollCancel()
-		if err == nil && found {
-			inviteKey := string(call.Invite)
-			if _, alreadyAccepted := acceptedInvites[inviteKey]; alreadyAccepted {
-				found = false
-			}
-			if found {
-				options := relaytor.SessionOptions{}
-				if _, ok := node.client.(checkpointClient); ok {
-					options.StatePath = node.checkpointPath("incoming", inviteKey)
-				}
-				session, acceptErr := node.client.Accept(ctx, call.Invite, options)
-				if acceptErr == nil {
-					acceptedInvites[inviteKey] = time.Now()
-					if options.StatePath != "" {
-						go node.serveCheckpoint(session, options.StatePath)
-					} else {
-						go node.serveSession(session)
-					}
-				} else {
-					node.report(acceptErr)
-				}
-			}
-		}
-		if err != nil && ctx.Err() != nil {
-			return ctx.Err()
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-pollTicker.C:
-		case <-refreshTicker.C:
-			for invite, acceptedAt := range acceptedInvites {
-				if time.Since(acceptedAt) > 15*time.Minute {
-					delete(acceptedInvites, invite)
-				}
-			}
-			if err := node.AnnounceAll(ctx); err != nil {
-				node.report(fmt.Errorf("refresh provider records: %w", err))
-			}
-		}
-	}
-}
 func (node *Node) report(err error) {
 	if err != nil && node.OnError != nil {
+		node.reportMutex.Lock()
+		defer node.reportMutex.Unlock()
 		node.OnError(err)
 	}
 }

@@ -3,7 +3,7 @@ module github.com/ipelmar/stortor
 go 1.26.0
 
 require (
-	github.com/ipelmar/Relaytor v0.0.0-20261231170506-ec5e099f3739
+	github.com/ipelmar/Relaytor v0.0.0-20261231173624-191f8e44010c
 	github.com/ipfs/boxo v0.43.0
 	github.com/ipfs/go-block-format v0.2.4
 	github.com/ipfs/go-cid v0.6.2

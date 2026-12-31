@@ -119,7 +119,6 @@ func (server *Server) maintainRelaytor(ctx context.Context) {
 	for ctx.Err() == nil {
 		activeNode, err := server.node()
 		if err == nil {
-			_ = activeNode.AnnounceAll(ctx)
 			_ = activeNode.Serve(ctx)
 		}
 		select {
