@@ -126,8 +126,12 @@ func (manager *TransferManager) Pause(identifier string) bool {
 func (manager *TransferManager) run(ctx context.Context, job *transferJob, root cid.Cid, preferredPeerID string) {
 	defer close(job.done)
 	defer job.cancel()
+
 	providers, err := manager.node.client.FindProviders(ctx, root.String())
 	if err != nil {
+		if manager.completeFromCache(ctx, job, root) {
+			return
+		}
 		manager.finish(job, TransferFailed, err)
 		return
 	}
@@ -140,6 +144,9 @@ func (manager *TransferManager) run(ctx context.Context, job *transferJob, root 
 		}
 	}
 	if len(unique) == 0 {
+		if manager.completeFromCache(ctx, job, root) {
+			return
+		}
 		manager.finish(job, TransferFailed, errors.New("no providers advertised this CID"))
 		return
 	}
@@ -208,4 +215,13 @@ func (manager *TransferManager) finish(job *transferJob, state TransferState, er
 func cloneProgress(progress TransferProgress) TransferProgress {
 	progress.ProviderBettorIDs = append([]string(nil), progress.ProviderBettorIDs...)
 	return progress
+}
+
+// A complete local DAG does not depend on keeping a provider online.
+func (manager *TransferManager) completeFromCache(ctx context.Context, job *transferJob, root cid.Cid) bool {
+	if err := manager.fetchDAG(ctx, job, root, relaytor.Provider{}, make(map[string]bool)); err != nil {
+		return false
+	}
+	manager.finish(job, TransferComplete, nil)
+	return true
 }

@@ -52,10 +52,13 @@ func ImportReader(source io.Reader, persist func(stortor.Block) error) (cid.Cid,
 		return cid.Undef, err
 	}
 	children = append(children, subtree{cid: leaf.CID, fileSize: uint64(len(leaf.Data)), dagSize: uint64(len(leaf.Data))})
-	remaining := bytes.NewReader(first[DefaultChunkSize:])
+	remaining := io.MultiReader(bytes.NewReader(first[DefaultChunkSize:]), reader)
+	chunkBytes := make([]byte, DefaultChunkSize)
 	for {
-		chunkBytes := make([]byte, DefaultChunkSize)
-		count, err := io.ReadFull(io.MultiReader(remaining, reader), chunkBytes)
+		count, err := io.ReadFull(remaining, chunkBytes)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return cid.Undef, err
+		}
 		if count > 0 {
 			leaf := stortor.NewBlock(chunkBytes[:count])
 			if storeError := persist(leaf); storeError != nil {
@@ -65,9 +68,6 @@ func ImportReader(source io.Reader, persist func(stortor.Block) error) (cid.Cid,
 		}
 		if err == io.EOF || err == io.ErrUnexpectedEOF {
 			break
-		}
-		if err != nil {
-			return cid.Undef, err
 		}
 	}
 	for len(children) > maximumLinksPerNode {

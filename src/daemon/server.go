@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -187,14 +188,18 @@ func (server *Server) status(response http.ResponseWriter, request *http.Request
 }
 
 func (server *Server) addFile(response http.ResponseWriter, request *http.Request) {
-	limitedReader := &io.LimitedReader{R: request.Body, N: MaximumUploadBytes + 1}
+	limitedReader := http.MaxBytesReader(response, request.Body, MaximumUploadBytes)
 	identifier, err := unixfs.ImportReader(limitedReader, server.Repository.Put)
 	if err != nil {
-		http.Error(response, err.Error(), 500)
-		return
-	}
-	if limitedReader.N == 0 {
-		http.Error(response, "upload exceeds 64 MiB", http.StatusRequestEntityTooLarge)
+		var tooLarge *http.MaxBytesError
+		switch {
+		case errors.As(err, &tooLarge):
+			http.Error(response, "upload exceeds 64 MiB", http.StatusRequestEntityTooLarge)
+		case errors.Is(err, stortor.ErrQuotaExceeded):
+			http.Error(response, err.Error(), http.StatusInsufficientStorage)
+		default:
+			http.Error(response, err.Error(), 500)
+		}
 		return
 	}
 	if activeNode, nodeError := server.node(); nodeError == nil {
@@ -238,9 +243,27 @@ func (server *Server) readFile(response http.ResponseWriter, request *http.Reque
 		http.Error(response, "invalid CID", 400)
 		return
 	}
-	response.Header().Set("Content-Type", "application/octet-stream")
-	if err := unixfs.WriteFile(identifier, server.Repository.Get, response); err != nil {
+	root, err := server.Repository.Get(identifier)
+	if err != nil {
 		http.Error(response, "file unavailable", 404)
+		return
+	}
+	get := func(id cid.Cid) (stortor.Block, error) {
+		if id.Equals(identifier) {
+			return root, nil
+		}
+		return server.Repository.Get(id)
+	}
+	size, err := unixfs.FileSize(identifier, get)
+	if err != nil {
+		http.Error(response, "file unavailable", 404)
+		return
+	}
+	response.Header().Set("Content-Type", "application/octet-stream")
+	response.Header().Set("Content-Length", strconv.FormatUint(size, 10))
+	if err := unixfs.WriteFile(identifier, get, response); err != nil {
+		// A partially sent body cannot be replaced with an HTTP error.
+		panic(http.ErrAbortHandler)
 	}
 }
 

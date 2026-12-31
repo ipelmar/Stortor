@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/ipfs/go-cid"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -82,5 +85,61 @@ func TestDaemonLocalAPILifecycle(t *testing.T) {
 	}
 	if _, err := os.Lstat(socketPath); !os.IsNotExist(err) {
 		t.Fatalf("socket remains: %v", err)
+	}
+}
+
+func TestDaemonReportsQuotaAndRangeIndependentFileLength(t *testing.T) {
+	root := t.TempDir()
+	repository, err := stortor.OpenFileStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.SetQuota(1); err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{Repository: repository, RepositoryDirectory: root, BettorSocketPath: filepath.Join(root, "missing.sock")}
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, httptest.NewRequest("POST", "/v1/files", strings.NewReader("over quota")))
+	if response.Code != http.StatusInsufficientStorage {
+		t.Fatalf("quota response %d", response.Code)
+	}
+	if err := repository.SetQuota(0); err != nil {
+		t.Fatal(err)
+	}
+	block := stortor.NewBlock([]byte("stored file"))
+	if err := repository.Put(block); err != nil {
+		t.Fatal(err)
+	}
+	response = httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, httptest.NewRequest("GET", "/v1/files/"+block.CID.String(), nil))
+	if response.Result().ContentLength != int64(len(block.Data)) || response.Body.String() != "stored file" {
+		t.Fatal(response.Result().ContentLength, response.Body.String())
+	}
+}
+
+type zeroByteSource struct{}
+
+func (zeroByteSource) Read(data []byte) (int, error) { clear(data); return len(data), nil }
+
+func TestOversizedUploadDoesNotCommitRoot(t *testing.T) {
+	root := t.TempDir()
+	repository, err := stortor.OpenFileStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{Repository: repository, RepositoryDirectory: root, BettorSocketPath: filepath.Join(root, "missing.sock")}
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, httptest.NewRequest("POST", "/v1/files", io.LimitReader(zeroByteSource{}, MaximumUploadBytes+1)))
+	if response.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("response=%d body=%q", response.Code, response.Body.String())
+	}
+	blocks, err := repository.ListBlocks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range blocks {
+		if id.Type() != cid.Raw {
+			t.Fatalf("rejected upload committed a DAG root: %s", id)
+		}
 	}
 }

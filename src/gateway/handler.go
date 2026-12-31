@@ -9,6 +9,7 @@ import (
 	"github.com/ipelmar/stortor/src/unixfs"
 	"github.com/ipfs/go-cid"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -80,17 +81,32 @@ func NewHandler(repository BlockReader) http.Handler {
 				return
 			}
 		}
-		response.Header().Set("ETag", `"`+identifier.String()+`"`)
+		etag := `"` + identifier.String() + `"`
+		response.Header().Set("ETag", etag)
 		response.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		response.Header().Set("Content-Type", "application/octet-stream")
-		size, err := unixfs.FileSize(identifier, repository.Get)
-		if err != nil {
+		get := func(id cid.Cid) (stortor.Block, error) {
+			if id.Equals(identifier) {
+				return block, nil
+			}
+			return repository.Get(id)
+		}
+		size, err := unixfs.FileSize(identifier, get)
+		if err != nil || size > math.MaxInt64 {
+			removeCacheHeaders(response)
 			http.Error(response, "content unavailable", 500)
 			return
 		}
 		response.Header().Set("Accept-Ranges", "bytes")
+		for _, candidate := range strings.Split(request.Header.Get("If-None-Match"), ",") {
+			candidate = strings.TrimSpace(candidate)
+			if candidate == "*" || strings.TrimPrefix(candidate, "W/") == etag {
+				response.WriteHeader(http.StatusNotModified)
+				return
+			}
+		}
 		start, end := int64(0), int64(size)-1
-		if rangeHeader := request.Header.Get("Range"); rangeHeader != "" {
+		if rangeHeader := request.Header.Get("Range"); request.Method == "GET" && rangeHeader != "" && (request.Header.Get("If-Range") == "" || request.Header.Get("If-Range") == etag) {
 			start, end, err = parseSingleRange(rangeHeader, int64(size))
 			if err != nil {
 				response.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
@@ -98,16 +114,16 @@ func NewHandler(repository BlockReader) http.Handler {
 				return
 			}
 			response.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
-			response.WriteHeader(http.StatusPartialContent)
 		}
-		if size > 0 {
-			response.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+		response.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+		if rangeHeader := response.Header().Get("Content-Range"); rangeHeader != "" {
+			response.WriteHeader(http.StatusPartialContent)
 		}
 		if request.Method == "HEAD" {
 			return
 		}
 		stream := &rangeWriter{destination: response, skip: uint64(start), remaining: uint64(end - start + 1)}
-		if err := unixfs.WriteFile(identifier, repository.Get, stream); err != nil && !errors.Is(err, io.ErrShortWrite) {
+		if err := unixfs.WriteFile(identifier, get, stream); err != nil && !errors.Is(err, io.ErrShortWrite) {
 			return
 		}
 	})
@@ -180,4 +196,9 @@ func (writer *rangeWriter) Write(data []byte) (int, error) {
 		return original, io.ErrShortWrite
 	}
 	return original, nil
+}
+
+func removeCacheHeaders(response http.ResponseWriter) {
+	response.Header().Del("ETag")
+	response.Header().Del("Cache-Control")
 }

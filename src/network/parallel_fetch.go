@@ -55,6 +55,9 @@ func (manager *TransferManager) fetchDAG(ctx context.Context, job *transferJob, 
 func (manager *TransferManager) fetchBlock(ctx context.Context, job *transferJob, id cid.Cid, provider relaytor.Provider) ([]cid.Cid, error) {
 	block, err := manager.store.Get(id)
 	if err != nil {
+		if provider.BettorPeerID == "" && len(job.providers) == 0 {
+			return nil, err
+		}
 		candidates := []relaytor.Provider{provider}
 		for _, candidate := range job.providers {
 			if candidate.BettorPeerID != provider.BettorPeerID {
