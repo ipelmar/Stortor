@@ -114,6 +114,12 @@ func (node *Node) Fetch(ctx context.Context, identifier cid.Cid, peerID string) 
 }
 
 func (node *Node) fetchFromProvider(ctx context.Context, identifier cid.Cid, provider relaytor.Provider) (ipfsnode.Block, error) {
+	if client, ok := node.client.(checkpointClient); ok {
+		block, err := node.resumableBlock(ctx, identifier, provider, client)
+		if !errors.Is(err, errLegacyBlockProvider) {
+			return block, err
+		}
+	}
 	block, err := node.fetchBlockFromProvider(ctx, identifier, provider)
 	if err != nil {
 		return ipfsnode.Block{}, err
@@ -190,6 +196,9 @@ func (node *Node) Serve(ctx context.Context) error {
 	defer pollTicker.Stop()
 	defer refreshTicker.Stop()
 	acceptedInvites := make(map[string]time.Time)
+	if client, ok := node.client.(checkpointClient); ok {
+		node.resumeProviders(ctx, client)
+	}
 	for {
 		poll, pollCancel := context.WithTimeout(ctx, 5*time.Second)
 		call, found, err := node.client.Incoming(poll)
@@ -200,10 +209,18 @@ func (node *Node) Serve(ctx context.Context) error {
 				found = false
 			}
 			if found {
-				session, acceptErr := node.client.Accept(ctx, call.Invite, relaytor.SessionOptions{})
+				options := relaytor.SessionOptions{}
+				if _, ok := node.client.(checkpointClient); ok {
+					options.StatePath = node.checkpointPath("incoming", inviteKey)
+				}
+				session, acceptErr := node.client.Accept(ctx, call.Invite, options)
 				if acceptErr == nil {
 					acceptedInvites[inviteKey] = time.Now()
-					go node.serveSession(session)
+					if options.StatePath != "" {
+						go node.serveCheckpoint(session, options.StatePath)
+					} else {
+						go node.serveSession(session)
+					}
 				} else {
 					node.report(acceptErr)
 				}

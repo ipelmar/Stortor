@@ -61,3 +61,7 @@ The quota applies to block writes from imports and downloads across local proces
 Daemon downloads persist their intent, reuse verified blocks after restart, and retry network failures while running. Fetching allows at most four network block requests across the daemon's transfer manager and one active request per provider contact. Multiple providers can supply different blocks in parallel.
 
 Pin and unpin work directly with CIDs. IPNS naming is optional and is not required for storage or replication; no automatic naming renewal is enabled.
+
+### Relaytor checkpoints for block downloads
+
+StorTor saves private Relaytor checkpoints under the repository's `relaytor/` directory. Restarting a provider restores saved incoming sessions. A resumed download reuses verified cached blocks and can reopen a checkpoint for a missing block. If the provider lost its checkpoint, StorTor opens a fresh call. A partial response is requested again from the start of that block and verified against its CID before storage. Updated providers support checkpointed block requests. Older providers can still serve the legacy Bitswap exchange when they reject the new request format.

@@ -12,6 +12,8 @@ github.com/ipelmar/Relaytor v0.0.0-20261225225004-76554bd9aad9 h1:JY3uZe9ko86CvG
 github.com/ipelmar/Relaytor v0.0.0-20261225225004-76554bd9aad9/go.mod h1:C84ArOCsgAA9ZWYClUWBnvrXo/b+F46IqBtFNBZXss8=
 github.com/ipelmar/Relaytor v0.0.0-20261226141647-3d973d39859e h1:5d9d0UXHE9EuHUbNYK+hxNJsnfvqVwTspt7Z9Sz9420=
 github.com/ipelmar/Relaytor v0.0.0-20261226141647-3d973d39859e/go.mod h1:C84ArOCsgAA9ZWYClUWBnvrXo/b+F46IqBtFNBZXss8=
+github.com/ipelmar/Relaytor v0.0.0-20261231062756-f675b9bb1af6 h1:Y2fVazWc91azWjU1qNk1sL5gdvjlhYTQYu43haPoRhM=
+github.com/ipelmar/Relaytor v0.0.0-20261231062756-f675b9bb1af6/go.mod h1:C84ArOCsgAA9ZWYClUWBnvrXo/b+F46IqBtFNBZXss8=
 github.com/ipfs/boxo v0.43.0 h1:nhIbfBBxgLoAxUi8upOIO5RATy++2WigMVWniRJFjnw=
 github.com/ipfs/boxo v0.43.0/go.mod h1:n9HNLPLfAGexg2DGoQ5B4BMVlmj9g4+5dIcuo7w95iI=
 github.com/ipfs/go-block-format v0.2.4 h1:pgsT9i8zB4YQkBIQRrBwqbQiXPogRCiQnfxd2bC4koI=
