@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/ipelmar/stortor/src/network"
 	"github.com/ipfs/go-cid"
+	"github.com/multiformats/go-multibase"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -141,5 +143,55 @@ func TestOversizedUploadDoesNotCommitRoot(t *testing.T) {
 		if id.Type() != cid.Raw {
 			t.Fatalf("rejected upload committed a DAG root: %s", id)
 		}
+	}
+}
+
+func TestMissingQuotaLimitCannotDisableExistingLimit(t *testing.T) {
+	root := t.TempDir()
+	repository, err := stortor.OpenFileStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.SetQuota(100); err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{Repository: repository, RepositoryDirectory: root}
+	for _, body := range []string{"{}", `{"limit_bytes":null}`} {
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, httptest.NewRequest("PUT", "/v1/storage", strings.NewReader(body)))
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("quota update returned %d", response.Code)
+		}
+	}
+	usage, err := repository.StorageUsage()
+	if err != nil || usage.LimitBytes != 100 {
+		t.Fatalf("%+v %v", usage, err)
+	}
+}
+
+func TestTransferStatusAcceptsAlternateCIDEncoding(t *testing.T) {
+	root := t.TempDir()
+	store, err := stortor.OpenFileStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := stortor.NewBlock([]byte("part of a paused transfer")).CID
+	record := map[string]any{"progress": network.TransferProgress{CID: id.String(), State: network.TransferPaused}}
+	if err := stortor.WriteRepositoryJSON(filepath.Join(root, "transfers", id.String()+".json"), record); err != nil {
+		t.Fatal(err)
+	}
+	manager := network.NewTransferManager(nil, store)
+	if err := manager.Restore(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{Repository: store, RepositoryDirectory: root, transferManager: manager}
+	alternate, err := id.StringOfBase(multibase.Base36)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, httptest.NewRequest("GET", "/v1/transfers/"+alternate, nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
 }

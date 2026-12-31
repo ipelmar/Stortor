@@ -109,6 +109,7 @@ func NewHandler(repository BlockReader) http.Handler {
 		if rangeHeader := request.Header.Get("Range"); request.Method == "GET" && rangeHeader != "" && (request.Header.Get("If-Range") == "" || request.Header.Get("If-Range") == etag) {
 			start, end, err = parseSingleRange(rangeHeader, int64(size))
 			if err != nil {
+				removeCacheHeaders(response)
 				response.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
 				http.Error(response, "invalid range", http.StatusRequestedRangeNotSatisfiable)
 				return
@@ -122,8 +123,8 @@ func NewHandler(repository BlockReader) http.Handler {
 		if request.Method == "HEAD" {
 			return
 		}
-		stream := &rangeWriter{destination: response, skip: uint64(start), remaining: uint64(end - start + 1)}
-		if err := unixfs.WriteFile(identifier, get, stream); err != nil && !errors.Is(err, io.ErrShortWrite) {
+		stream := &rangeWriter{destination: response, skip: uint64(start), remaining: uint64(end - start + 1), stopAtEnd: response.Header().Get("Content-Range") != ""}
+		if err := unixfs.WriteFile(identifier, get, stream); err != nil && !errors.Is(err, errRangeComplete) {
 			return
 		}
 	})
@@ -168,7 +169,10 @@ func parseSingleRange(header string, size int64) (int64, int64, error) {
 	return start, end, nil
 }
 
+var errRangeComplete = errors.New("requested range was written")
+
 type rangeWriter struct {
+	stopAtEnd       bool
 	destination     io.Writer
 	skip, remaining uint64
 }
@@ -194,6 +198,9 @@ func (writer *rangeWriter) Write(data []byte) (int, error) {
 	}
 	if written != len(data) {
 		return original, io.ErrShortWrite
+	}
+	if writer.stopAtEnd && writer.remaining == 0 {
+		return original, errRangeComplete
 	}
 	return original, nil
 }

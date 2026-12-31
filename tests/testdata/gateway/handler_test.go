@@ -2,6 +2,8 @@ package gateway
 
 import (
 	stortor "github.com/ipelmar/stortor/src"
+	"github.com/ipelmar/stortor/src/unixfs"
+	"github.com/ipfs/go-cid"
 	"net/http/httptest"
 	"testing"
 )
@@ -57,5 +59,55 @@ func TestGatewayConditionalRequestsAndRangeLength(t *testing.T) {
 				t.Fatalf("status=%d content length=%q body=%q", response.Code, result.Header.Get("Content-Length"), response.Body.String())
 			}
 		})
+	}
+}
+
+type trackedBlockReader struct {
+	repository BlockReader
+	reads      map[cid.Cid]int
+}
+
+func (reader trackedBlockReader) Get(id cid.Cid) (stortor.Block, error) {
+	reader.reads[id]++
+	return reader.repository.Get(id)
+}
+
+func TestGatewayStopsReadingAfterRequestedRange(t *testing.T) {
+	data := make([]byte, unixfs.DefaultChunkSize+4)
+	copy(data, "abc")
+	identifier, blocks, err := unixfs.ImportFile(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := stortor.NewMemoryStore()
+	for _, block := range blocks {
+		if err := repository.Put(block); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tracked := trackedBlockReader{repository: repository, reads: map[cid.Cid]int{}}
+	request := httptest.NewRequest("GET", "/ipfs/"+identifier.String(), nil)
+	request.Header.Set("Range", "bytes=0-2")
+	response := httptest.NewRecorder()
+	NewHandler(tracked).ServeHTTP(response, request)
+	if response.Code != 206 || response.Body.String() != "abc" {
+		t.Fatalf("%d %q", response.Code, response.Body.String())
+	}
+	if len(tracked.reads) != 2 {
+		t.Fatalf("read unnecessary blocks: %v", tracked.reads)
+	}
+}
+func TestGatewayDoesNotMarkInvalidRangeImmutable(t *testing.T) {
+	repository := stortor.NewMemoryStore()
+	block := stortor.NewBlock([]byte("abc"))
+	if err := repository.Put(block); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest("GET", "/ipfs/"+block.CID.String(), nil)
+	request.Header.Set("Range", "bytes=99-")
+	response := httptest.NewRecorder()
+	NewHandler(repository).ServeHTTP(response, request)
+	if response.Code != 416 || response.Result().Header.Get("Cache-Control") != "" {
+		t.Fatalf("%d %v", response.Code, response.Result().Header)
 	}
 }

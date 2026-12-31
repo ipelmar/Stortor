@@ -36,10 +36,21 @@ func (store *FileStore) usage() (StorageUsage, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return usage, err
 	}
-	usage.UsedBytes = 0
-	entries, err := os.ReadDir(filepath.Join(store.root, "blocks"))
+
+	usage.UsedBytes, err = store.blockUsage()
+	return usage, err
+}
+
+func (store *FileStore) blockUsage() (int64, error) {
+	var bytes int64
+	directory, err := os.Open(filepath.Join(store.root, "blocks"))
 	if err != nil {
-		return usage, err
+		return 0, err
+	}
+	defer directory.Close()
+	entries, err := directory.ReadDir(-1)
+	if err != nil {
+		return 0, err
 	}
 	for _, entry := range entries {
 		if entry.IsDir() {
@@ -47,12 +58,13 @@ func (store *FileStore) usage() (StorageUsage, error) {
 		}
 		info, err := entry.Info()
 		if err != nil {
-			return usage, err
+			return 0, err
 		}
-		usage.UsedBytes += info.Size()
+		bytes += info.Size()
 	}
-	return usage, nil
+	return bytes, nil
 }
+
 func (store *FileStore) StorageUsage() (StorageUsage, error) {
 	lock, err := store.storageLock()
 	if err != nil {
@@ -127,11 +139,11 @@ func (store *FileStore) checkQuota(bytes int64) error {
 	if quota.LimitBytes == 0 {
 		return nil
 	}
-	usage, err := store.usage()
+	used, err := store.blockUsage()
 	if err != nil {
 		return err
 	}
-	if bytes > usage.LimitBytes-usage.UsedBytes {
+	if bytes > quota.LimitBytes-used {
 		return ErrQuotaExceeded
 	}
 	return nil

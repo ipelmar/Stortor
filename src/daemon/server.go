@@ -315,7 +315,11 @@ func (server *Server) transfers(activeNode *network.Node) (*network.TransferMana
 }
 
 func (server *Server) transferStatus(response http.ResponseWriter, request *http.Request) {
-	identifier := request.PathValue("cid")
+	identifier, err := cid.Decode(request.PathValue("cid"))
+	if err != nil {
+		http.Error(response, "invalid CID", 400)
+		return
+	}
 	server.transferMutex.Lock()
 	manager := server.transferManager
 	server.transferMutex.Unlock()
@@ -323,7 +327,7 @@ func (server *Server) transferStatus(response http.ResponseWriter, request *http
 		http.NotFound(response, request)
 		return
 	}
-	progress, ok := manager.Get(identifier)
+	progress, ok := manager.Get(identifier.String())
 	if !ok {
 		http.NotFound(response, request)
 		return
@@ -332,14 +336,19 @@ func (server *Server) transferStatus(response http.ResponseWriter, request *http
 }
 
 func (server *Server) pauseTransfer(response http.ResponseWriter, request *http.Request) {
+	identifier, err := cid.Decode(request.PathValue("cid"))
+	if err != nil {
+		http.Error(response, "invalid CID", 400)
+		return
+	}
 	server.transferMutex.Lock()
 	manager := server.transferManager
 	server.transferMutex.Unlock()
-	if manager == nil || !manager.Pause(request.PathValue("cid")) {
+	if manager == nil || !manager.Pause(identifier.String()) {
 		http.Error(response, "transfer is not active", 409)
 		return
 	}
-	writeJSON(response, 200, map[string]string{"status": "paused", "cid": request.PathValue("cid")})
+	writeJSON(response, 200, map[string]string{"status": "paused", "cid": identifier.String()})
 }
 
 func (server *Server) listPins(response http.ResponseWriter, request *http.Request) {
